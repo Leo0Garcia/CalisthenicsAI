@@ -34,6 +34,17 @@ def test_validate_rejects_out_of_range(tiny_df):
         validate(tiny_df)
 
 
+def test_validate_allows_confidence_above_one(tiny_df):
+    tiny_df.loc[0, "NoseC"] = 1.05
+    validate(tiny_df)
+
+
+def test_validate_rejects_negative_confidence(tiny_df):
+    tiny_df.loc[0, "NoseC"] = -0.1
+    with pytest.raises(ValueError, match="confidence"):
+        validate(tiny_df)
+
+
 def test_validate_rejects_duplicate_frames(tiny_df):
     tiny_df.loc[1, "video_frame"] = 0
     with pytest.raises(ValueError, match="Duplicate"):

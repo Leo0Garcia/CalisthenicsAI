@@ -34,11 +34,16 @@ def validate(df: pd.DataFrame) -> None:
     if unknown:
         raise ValueError(f"Unknown labels: {unknown}")
 
-    values = df[KEYPOINT_COLUMNS].to_numpy()
+    values = keypoint_array(df)
     if np.isnan(values).any():
         raise ValueError("Keypoint columns contain NaN")
-    if values.min() < 0 or values.max() > 1:
-        raise ValueError("Keypoint values fall outside [0, 1]")
+    xy, confidence = values[..., :2], values[..., 2]
+    if xy.min() < 0 or xy.max() > 1:
+        raise ValueError("Keypoint x/y values fall outside [0, 1]")
+    # Confidence is a raw pose-model score. A few hundred values in the real
+    # dataset sit slightly above 1, so only negatives are treated as errors.
+    if confidence.min() < 0:
+        raise ValueError("Negative keypoint confidence")
 
     if df.duplicated([VIDEO_COLUMN, FRAME_COLUMN]).any():
         raise ValueError("Duplicate (video, frame) rows")

@@ -1,0 +1,27 @@
+# data: never commit datasets or video
+data/raw/
+data/processed/
+data/videos/
+*.mp4
+*.mov
+*.avi
+
+# outputs
+runs/
+*.pt
+*.ckpt
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+.ipynb_checkpoints/

@@ -1,6 +1,6 @@
 """Download the keypoints dataset and check it is the file we expect.
 
-Run with: python -m caliai.data.download
+Run with: python -m calisthenicsai.data.download
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from caliai.config import load_config
+from calisthenicsai.config import load_config
 
 
 def sha256_of(path: Path, chunk_size: int = 1 << 20) -> str:

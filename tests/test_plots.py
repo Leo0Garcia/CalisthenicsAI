@@ -1,7 +1,7 @@
 import numpy as np
 
-from caliai.data.schema import JOINTS
-from caliai.viz.plots import plot_confusion_matrix, plot_history, plot_skeleton
+from calisthenicsai.data.schema import JOINTS
+from calisthenicsai.viz.plots import plot_confusion_matrix, plot_history, plot_skeleton
 
 
 def test_plot_skeleton_skips_low_confidence_joints():

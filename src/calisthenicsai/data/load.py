@@ -1,6 +1,6 @@
 """Read the keypoints CSV, check it, and expose it as a table or an array.
 
-Run with: python -m caliai.data.load   (prints a per-class summary)
+Run with: python -m calisthenicsai.data.load   (prints a per-class summary)
 """
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from caliai.config import load_config
-from caliai.data.schema import (
+from calisthenicsai.config import load_config
+from calisthenicsai.data.schema import (
     CHANNELS,
     FRAME_COLUMN,
     JOINTS,
@@ -53,7 +53,7 @@ def load_raw(path: Path | None = None) -> pd.DataFrame:
     """Load the dataset as one row per frame, sorted by video then frame."""
     path = path or load_config().raw_csv
     if not Path(path).exists():
-        raise FileNotFoundError(f"{path} not found. Run: python -m caliai.data.download")
+        raise FileNotFoundError(f"{path} not found. Run: python -m calisthenicsai.data.download")
     df = pd.read_csv(path)
     df[KEYPOINT_COLUMNS] = df[KEYPOINT_COLUMNS].astype("float32")
     validate(df)

@@ -6,10 +6,10 @@ Run with: python scripts/show_examples.py
 import matplotlib.pyplot as plt
 import numpy as np
 
-from caliai.config import load_config
-from caliai.data.load import keypoint_array, load_raw
-from caliai.data.schema import LABEL_COLUMN, SKILLS, VIDEO_COLUMN
-from caliai.viz.plots import plot_skeleton
+from calisthenicsai.config import load_config
+from calisthenicsai.data.load import keypoint_array, load_raw
+from calisthenicsai.data.schema import LABEL_COLUMN, SKILLS, VIDEO_COLUMN
+from calisthenicsai.viz.plots import plot_skeleton
 
 PER_CLASS = 5
 

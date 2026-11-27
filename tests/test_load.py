@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from caliai.config import load_config
-from caliai.data.download import sha256_of
-from caliai.data.load import keypoint_array, load_raw, summarise, validate
-from caliai.data.schema import JOINTS, KEYPOINT_COLUMNS, LABEL_COLUMN, VIDEO_COLUMN
+from calisthenicsai.config import load_config
+from calisthenicsai.data.download import sha256_of
+from calisthenicsai.data.load import keypoint_array, load_raw, summarise, validate
+from calisthenicsai.data.schema import JOINTS, KEYPOINT_COLUMNS, LABEL_COLUMN, VIDEO_COLUMN
 
 
 def test_validate_accepts_good_table(tiny_df):

@@ -1,4 +1,4 @@
-# CaliAI
+# CalisthenicsAI
 
 Classifies calisthenics skills from 2D pose keypoints, one video frame at a time.
 
@@ -8,7 +8,7 @@ Status: work in progress. Results below are filled in as they are measured.
 
 ```bash
 uv sync
-uv run python -m caliai.data.download
+uv run python -m calisthenicsai.data.download
 uv run pytest
 ```
 
@@ -43,9 +43,9 @@ TODO
 
 ```
 config.yaml          settings that affect results (seed, dataset, paths)
-src/caliai/data      download, schema and loading
-src/caliai/viz       plotting
-src/caliai/ml        features, split, baseline, model, training, evaluation
+src/calisthenicsai/data      download, schema and loading
+src/calisthenicsai/viz       plotting
+src/calisthenicsai/ml        features, split, baseline, model, training, evaluation
 tests                data pipeline tests
 docs                 plan, glossary, function list, experiment log
 ```

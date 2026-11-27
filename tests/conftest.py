@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from caliai.data.schema import FRAME_COLUMN, KEYPOINT_COLUMNS, LABEL_COLUMN, VIDEO_COLUMN
+from calisthenicsai.data.schema import FRAME_COLUMN, KEYPOINT_COLUMNS, LABEL_COLUMN, VIDEO_COLUMN
 
 
 @pytest.fixture

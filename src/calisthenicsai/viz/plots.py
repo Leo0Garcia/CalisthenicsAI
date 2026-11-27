@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from caliai.data.schema import EDGES, joint_index
+from calisthenicsai.data.schema import EDGES, joint_index
 
 
 def _finish(fig: plt.Figure, path: Path | None) -> plt.Figure:

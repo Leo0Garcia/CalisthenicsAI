@@ -1,4 +1,4 @@
-from caliai.data.schema import COCO17, EDGES, JOINTS, KEYPOINT_COLUMNS, joint_index
+from calisthenicsai.data.schema import COCO17, EDGES, JOINTS, KEYPOINT_COLUMNS, joint_index
 
 
 def test_joint_and_column_counts():

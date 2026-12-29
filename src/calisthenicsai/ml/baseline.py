@@ -18,9 +18,10 @@ from sklearn.preprocessing import StandardScaler
 
 from calisthenicsai.config import load_config
 from calisthenicsai.data.load import keypoint_array, load_raw
-from calisthenicsai.data.schema import LABEL_COLUMN
+from calisthenicsai.data.schema import LABEL_COLUMN, VIDEO_COLUMN
 from calisthenicsai.ml.evaluate import CLASSES, Evaluation, evaluate
 from calisthenicsai.ml.features import angle_features
+from calisthenicsai.ml.smooth import smooth_probabilities
 from calisthenicsai.ml.split import split_by_video
 from calisthenicsai.viz.plots import plot_confusion_matrix
 
@@ -75,6 +76,13 @@ if __name__ == "__main__":
     print(f"Validation set: {len(val)} frames")
     print(f"Always predict the most common class:  {floor.summary()}")
     print(f"Logistic regression on joint angles:   {result.summary()}")
+
+    x_val, y_val = features_and_labels(val)
+    smoothed = smooth_probabilities(
+        model.predict_proba(x_val), val[VIDEO_COLUMN].to_numpy(), cfg.smoothing_window
+    )
+    smoothed_result = evaluate(y_val, model.classes_[smoothed.argmax(axis=1)])
+    print(f"The same, smoothed over time:          {smoothed_result.summary()}")
     print()
     print(result.per_class.round(3).to_string())
 

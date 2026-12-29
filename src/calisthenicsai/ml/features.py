@@ -1,18 +1,29 @@
 """Turn raw keypoints into model inputs.
 
-This file holds the hand-made features for the baseline: joint angles and the
-direction each body segment points in. The idea is to describe the pose itself,
-without the things that should not matter: where the athlete stands in the frame,
-how big they appear, and which way they face.
+Two representations of the same frame:
+
+- `angle_features`: hand-made features for the baseline. Joint angles and the
+  direction each body segment points in.
+- `normalise_keypoints`: the joint positions themselves, centred and rescaled, for
+  the neural network, which learns its own features from them.
+
+Both describe the pose without the things that should not matter: where the athlete
+is in the frame and how big they appear.
+
+Only the 17 COCO joints are used. The dataset has 8 more (neck, top of the head and
+feet), but most pose models do not output them, and leaving them out costs the
+network nothing on validation data. The same model then works on new footage.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from calisthenicsai.data.schema import joint_index
+from calisthenicsai.data.schema import COCO17, joint_index
 
-# A joint the pose model could not find is stored as x = y = confidence = 0.
+# A joint the pose model could not find is stored as x = y = confidence = 0. The
+# lowest confidence of any found joint in the dataset is 0.05, so this threshold only
+# separates found from missing.
 MIN_CONFIDENCE = 0.05
 
 # x and y are each scaled to 0-1 by the video's width and height, which squashes
@@ -44,10 +55,14 @@ SEGMENTS: dict[str, tuple[str, str]] = {
     "shin_r": ("RKnee", "RAnkle"),
 }
 
-FEATURE_NAMES: list[str] = (
-    [f"angle_{name}" for name in ANGLES]
-    + [f"{name}_{part}" for name in ["torso", *SEGMENTS] for part in ("up", "sideways")]
-)
+# Which way the front of the body points. A front lever and a back lever are both a
+# straight horizontal body under a bar; the difference is chest up or chest down.
+# Shoulders and hips look the same from the side either way, but the face (the
+# direction from the ears to the nose) shows which way the front is.
+
+FEATURE_NAMES: list[str] = [f"angle_{name}" for name in ANGLES] + [
+    f"{name}_{part}" for name in ["torso", *SEGMENTS, "face"] for part in ("up", "sideways")
+]
 
 
 def _positions(keypoints: np.ndarray, aspect_ratio: float) -> np.ndarray:
@@ -107,4 +122,51 @@ def angle_features(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATIO) ->
     for start, end in SEGMENTS.values():
         columns.extend(_direction(_joint(xy, start), _joint(xy, end)))
 
+    ears = _midpoint(_joint(xy, "LEar"), _joint(xy, "REar"))
+    columns.extend(_direction(ears, _joint(xy, "Nose")))
+
     return np.stack(columns, axis=1).astype(np.float32)
+
+
+def normalise_keypoints(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATIO) -> np.ndarray:
+    """Network inputs from (frames, 25, 3) keypoints. Returns (frames, 17, 3).
+
+    For each frame, using only the joints the pose model found:
+
+    1. subtract the average joint position, so the athlete is centred on (0, 0);
+    2. divide by the typical distance from that centre, so every athlete is the
+       same size.
+
+    Missing joints are placed at (0, 0) with confidence 0. The confidence channel
+    is what lets the network tell "missing" apart from "at the centre of the body".
+    """
+    keypoints = keypoints[:, : len(COCO17)]  # COCO joints come first in the dataset
+    xy = _positions(keypoints, aspect_ratio)
+    found = ~np.isnan(xy[..., :1])
+    count = np.maximum(found.sum(axis=1, keepdims=True), 1)
+
+    xy = np.where(found, xy, 0.0)
+    xy = np.where(found, xy - xy.sum(axis=1, keepdims=True) / count, 0.0)
+    size = np.sqrt((xy**2).sum(axis=(1, 2), keepdims=True) / count)
+    xy = xy / np.maximum(size, 1e-6)
+
+    confidence = np.where(found, np.clip(keypoints[..., 2:], 0, 1), 0.0)
+    return np.concatenate([xy, confidence], axis=2).astype(np.float32)
+
+
+# For each joint, the index of the same joint on the other side of the body.
+MIRROR_INDEX: list[int] = [
+    joint_index({"L": "R", "R": "L"}[name[0]] + name[1:]) if name[0] in "LR" else i
+    for i, name in enumerate(COCO17)
+]
+
+
+def mirror(normalised: np.ndarray) -> np.ndarray:
+    """Flip normalised keypoints left to right, as if the video had been mirrored.
+
+    x changes sign, and left and right joints swap places so that "left elbow" is
+    still the athlete's left elbow in the mirrored picture.
+    """
+    flipped = normalised[..., MIRROR_INDEX, :].copy()
+    flipped[..., 0] *= -1
+    return flipped

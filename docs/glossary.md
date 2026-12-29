@@ -23,3 +23,24 @@
 | F1 | A single score combining precision and recall (their harmonic mean); low if either is low. | `ml/evaluate.py` |
 | Macro-F1 | The plain average of every class's F1, so small classes count as much as large ones. | `ml/evaluate.py` |
 | Confusion matrix | A table of true class against predicted class, showing which classes get mixed up. | `ml/evaluate.py`, `viz/plots.py` |
+| Neural network | Layers of weighted sums with a non-linear step between them, which lets it learn its own features. | `ml/model.py` |
+| Multilayer perceptron (MLP) | The simplest neural network: every unit in a layer connects to every unit in the next. | `SkillNet` |
+| ReLU | The non-linear step: negative values become 0. Without it, stacked layers would collapse into one linear layer. | `SkillNet` |
+| Tensor | PyTorch's array type, which can also track gradients. | `ml/dataset.py` |
+| Batch | A small group of examples (256 here) processed together before the weights are updated. | `make_loader` |
+| Epoch | One full pass over the training set. | `fit` |
+| Loss | A number for how wrong the predictions are. Training tries to lower it. | `train_one_epoch` |
+| Cross-entropy | The loss used for classification: large when the model gives the correct class a low probability. | `nn.CrossEntropyLoss` in `fit` |
+| Gradient | For each weight, how much the loss would change if that weight went up slightly. | `loss.backward()` |
+| Backpropagation | The method that computes every gradient by working backwards from the loss. | `loss.backward()` |
+| Optimiser | The rule that turns gradients into weight updates. | `torch.optim.AdamW` in `fit` |
+| Learning rate | How big each weight update is. Too high and training is unstable; too low and it is slow. | `config.yaml` |
+| Normalisation | Centring and rescaling each pose so position and size in the frame do not matter. | `normalise_keypoints` |
+| Data augmentation | Making extra training examples by changing existing ones in ways that keep the label, such as mirroring. | `mirror`, `PoseDataset` |
+| Overfitting | Learning details of the training set that do not carry over: training loss falls while validation loss rises. | `too_long` in `scripts/experiments.py` |
+| Regularisation | Anything that discourages overfitting, such as dropout or weight decay. | `config.yaml` |
+| Dropout | Randomly switching off units during training so the network cannot rely on any single one. | `SkillNet` |
+| Weight decay | Pulling weights slightly towards zero at each step. | `AdamW` in `fit` |
+| Early stopping | Ending training when the validation score stops improving, and keeping the best epoch. | `fit` |
+| Hyperparameter | A setting chosen by a person rather than learned, such as the learning rate. | `config.yaml` |
+| Temporal smoothing | Averaging predictions over neighbouring frames to remove flicker. | `ml/smooth.py` |

@@ -15,3 +15,15 @@
 | `accuracy_score`, `f1_score`, `precision_recall_fscore_support` | scikit-learn | Compute classification metrics from true and predicted labels. | Accuracy and macro-F1 are the headline numbers; per-class scores drive the error analysis. |
 | `confusion_matrix` | scikit-learn | Counts each (true class, predicted class) pair. | Shows which skills are confused with each other. |
 | `np.arccos`, `np.linalg.norm` | NumPy | Inverse cosine and vector length. | Compute the angle between two limb vectors. |
+| `Dataset` | PyTorch | Base class that returns one example at a time by index. | `PoseDataset` returns a pose and its label, mirrored at random during training. |
+| `DataLoader` | PyTorch | Groups a Dataset into batches and shuffles it. | Feeds batches of 256 to the training loop. |
+| `nn.Module` | PyTorch | Base class for models; keeps track of their weights. | `SkillNet` is built on it. |
+| `nn.Linear` | PyTorch | A layer of weighted sums. | The learned part of each layer. |
+| `nn.ReLU`, `nn.Dropout` | PyTorch | Non-linear step, and random switching-off of units. | Let the network learn curved boundaries and reduce overfitting. |
+| `nn.CrossEntropyLoss` | PyTorch | Softmax and cross-entropy in one step. | Standard loss for choosing one of several classes. It expects raw scores, so the model has no softmax. |
+| `torch.optim.AdamW` | PyTorch | Optimiser that adapts the step size for each weight. | Works well with little tuning. |
+| `loss.backward()`, `optimiser.step()`, `optimiser.zero_grad()` | PyTorch | Compute gradients, update weights, clear old gradients. | The core of the training loop. PyTorch adds gradients up, so they must be cleared for every batch. |
+| `model.train()`, `model.eval()` | PyTorch | Switch dropout on and off. | Dropout must be off when measuring the model. |
+| `torch.no_grad()` | PyTorch | Turns off gradient tracking. | Validation does not learn, so this saves time and memory. |
+| `torch.manual_seed` | PyTorch | Fixes PyTorch's random numbers. | Makes a training run repeatable. |
+| `DataFrame.rolling` | pandas | Computes a statistic over a moving window. | Averages probabilities over 15 frames in `ml/smooth.py`. |

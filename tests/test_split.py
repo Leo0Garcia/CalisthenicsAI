@@ -5,7 +5,7 @@ import pytest
 from calisthenicsai.config import load_config
 from calisthenicsai.data.load import load_raw
 from calisthenicsai.data.schema import LABEL_COLUMN, VIDEO_COLUMN
-from calisthenicsai.ml.split import class_balance, split_by_video, video_table
+from calisthenicsai.ml.split import class_balance, reshuffle_by_frame, split_by_video, video_table
 
 
 @pytest.fixture
@@ -53,6 +53,15 @@ def test_split_is_stratified_70_15_15(many_videos):
         counts = video_table(part).value_counts()
         assert set(counts.index) == {"pl", "fl", "bl"}
         assert all(abs(count - expected) <= 1 for count in counts)
+
+
+def test_leaky_reshuffle_never_touches_test_frames(many_videos):
+    train, val, test = split_by_video(many_videos, seed=0)
+    leaky_train, leaky_val = reshuffle_by_frame(train, val, seed=0)
+    assert len(leaky_train) == len(train) and len(leaky_val) == len(val)
+    used = set(leaky_train[VIDEO_COLUMN]) | set(leaky_val[VIDEO_COLUMN])
+    assert not used & set(test[VIDEO_COLUMN])
+    assert set(leaky_train[VIDEO_COLUMN]) & set(leaky_val[VIDEO_COLUMN])  # it does leak
 
 
 def test_same_seed_gives_same_split(many_videos):

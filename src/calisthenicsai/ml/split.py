@@ -68,6 +68,20 @@ def split_by_video_unstratified(
     return train, rest.iloc[val_idx], rest.iloc[test_idx]
 
 
+def reshuffle_by_frame(
+    train: pd.DataFrame, val: pd.DataFrame, seed: int
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Deliberately leaky split, used only to measure how much leakage inflates scores.
+
+    Pools the training and validation frames and splits the pool at random into sets
+    of the same sizes, so frames of one video land on both sides. Test frames are
+    never passed in, so the test set stays unseen.
+    """
+    pool = pd.concat([train, val])
+    leaky_train, leaky_val = train_test_split(pool, test_size=len(val), random_state=seed)
+    return leaky_train, leaky_val
+
+
 def class_balance(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
     """Share of frames per class in each set, as a table."""
     sets = {"train": train, "val": val, "test": test}

@@ -11,6 +11,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass(frozen=True)
+class TrainingConfig:
+    hidden_sizes: tuple[int, ...]
+    dropout: float
+    learning_rate: float
+    weight_decay: float
+    batch_size: int
+    max_epochs: int
+    patience: int
+    mirror: bool
+
+
+@dataclass(frozen=True)
 class Config:
     seed: int
     dataset_url: str
@@ -18,6 +30,8 @@ class Config:
     raw_csv: Path
     figures_dir: Path
     runs_dir: Path
+    training: TrainingConfig
+    smoothing_window: int
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -31,4 +45,8 @@ def load_config(path: Path | None = None) -> Config:
         raw_csv=ROOT / raw["dataset"]["raw_csv"],
         figures_dir=ROOT / raw["paths"]["figures"],
         runs_dir=ROOT / raw["paths"]["runs"],
+        training=TrainingConfig(
+            **{**raw["training"], "hidden_sizes": tuple(raw["training"]["hidden_sizes"])}
+        ),
+        smoothing_window=int(raw["evaluation"]["smoothing_window"]),
     )

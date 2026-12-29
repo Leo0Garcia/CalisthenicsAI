@@ -15,6 +15,7 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.6"]
+pose = ["ultralytics>=8.4", "opencv-python>=4.10"]
 
 [build-system]
 requires = ["hatchling"]

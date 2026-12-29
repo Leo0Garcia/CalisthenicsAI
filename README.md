@@ -10,6 +10,7 @@ Status: work in progress. Results below are filled in as they are measured.
 uv sync
 uv run python -m calisthenicsai.data.download
 uv run pytest
+uv run python -m calisthenicsai.ml.baseline
 ```
 
 ## Data
@@ -29,11 +30,30 @@ grouped by video. See Limitations.
 
 ## Method
 
-TODO
+1. **Split.** Videos are split 70/15/15 into train, validation and test, stratified
+   on the skill each video shows. Every frame of a video stays in one set, because
+   neighbouring frames are near-duplicates.
+2. **Baseline.** 26 hand-made features per frame: eight joint angles (elbows,
+   shoulders, hips, knees) and the direction of the torso and eight limb segments.
+   They ignore where the athlete is in the frame, how large they appear and which
+   way they face. Missing joints are filled with the training median, with a flag.
+   A logistic regression is trained on these features.
+3. **Neural network.** TODO
 
 ## Results
 
-TODO
+Validation set (14,915 frames from 122 videos). The test set has not been used yet.
+
+| Model | Accuracy | Macro-F1 |
+|---|---|---|
+| Always predict the most common class | 0.231 | 0.038 |
+| Logistic regression on joint angles | 0.752 | 0.768 |
+
+![Baseline confusion matrix](figures/baseline_val_confusion.png)
+
+The baseline is strongest on iron cross (F1 0.966) and planche (0.901). It is
+weakest on one-arm handstand (0.494), where 41% of frames are predicted as "none",
+and it calls 16% of back lever frames front lever.
 
 ## Limitations
 

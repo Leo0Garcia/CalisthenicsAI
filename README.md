@@ -42,7 +42,14 @@ The app also says when the camera is in a bad place and where to move it (`web/v
 Side-on is close to the worst direction for telling a straddle from a full hold: a simulated
 straddle planche is named correctly 49% of the time from there, and 93% from halfway between
 the side and the feet. Sometimes the pose model draws both legs along the near one. That
-looks exactly like a full hold from the side, so the app can only ask "Legs apart?".
+looks exactly like a full hold from the side, so the app can only ask "Legs apart?". It
+suggests a third of the way round instead of halfway, because body angles are read better
+there: straddle levers and planches are then named correctly 68 to 86% of the time.
+
+After a hold the app gives one tip on form (`web/form.js`). Fixed rules compare the elbows,
+knees and body line with set limits and pick a sentence written in advance (`web/tips.js`).
+It only mentions large faults that last for most of the hold, and it says when it could not
+tell. [docs/form_tips.md](docs/form_tips.md) has the rules, their limits and the sources.
 
 A position only counts as a skill once it is off the floor. The network can answer "feet
 on the floor" and "sitting", learned from real frames of athletes about to lift off and

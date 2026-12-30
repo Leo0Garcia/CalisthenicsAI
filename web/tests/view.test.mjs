@@ -22,13 +22,13 @@ test("one leg missing means it is hidden, whichever side and however much of it"
   const joints = pose(0, 30);
   for (const lost of [[13, 15], [14, 16], [15], [14]])
     assert.equal(viewProblem(lose(joints, ...lost), "pl"), "leg-hidden");
-  assert.equal(viewProblem(lose(joints, 14, 16), "hs"), "leg-hidden-front");
+  assert.equal(viewProblem(lose(joints, 14, 16), "hs"), "leg-hidden-handstand");
   assert.equal(viewProblem(lose(joints, 14, 16), "flag"), "leg-hidden-front");
 });
 
 test("legs along one line get the tip, legs apart do not", () => {
   assert.equal(viewProblem(pose(0, 4), "pl"), "legs-in-line");
-  assert.equal(viewProblem(pose(4, 0), "hs"), "legs-in-line-front");
+  assert.equal(viewProblem(pose(4, 0), "hs"), "legs-in-line-handstand");
   assert.equal(viewProblem(pose(-20, 20), "fl"), null);
   assert.equal(viewProblem(pose(178, -178), "bl"), "legs-in-line"); // across the 180 degree seam
 });

@@ -19,6 +19,7 @@ const JOINTS = [...Array(17).keys(), 20, 21, 22, 23, 24, 25];
 const BODY = [5, 6, 11, 12, 13, 14, 15, 16];
 const VISIBLE = 0.3;
 const LOST = 0.35; // average confidence of the body joints below which the athlete is lost
+const PATIENCE = 0.5; // seconds the athlete is lost before the close-up is tried other ways up
 
 function drawing(width, height) {
   const canvas = Object.assign(document.createElement("canvas"), { width, height });
@@ -39,16 +40,30 @@ export class PoseFinder {
     this.view = null; // where the athlete is: centre, height of the crop, angle
     this.turns = 0;
     this.probe = 0;
+    this.tilt = 0;
+    this.seen = Infinity; // when the athlete was last read
+    this.unread = 0; // seconds someone has been in view without their joints being readable
   }
 
   // Returns { joints, centre }, with joints as 23 rows of [x, y, confidence] and x and y
-  // from 0 to 1 across the frame, or null when nobody is visible.
-  async find(source, width, height) {
-    const followed = this.view && (await this.read(source, width, height, this.view));
-    if (followed) return followed;
-    this.view = await this.search(source, width, height);
-    if (!this.view) return null;
-    return this.read(source, width, height, this.view);
+  // from 0 to 1 across the frame, or null when nobody can be read. time is in seconds.
+  async find(source, width, height, time) {
+    if (time < this.seen) this.seen = time; // the first frame, or the video was rewound
+    let person = this.view && (await this.read(source, width, height, this.view));
+    if (!person) {
+      this.view = await this.search(source, width, height);
+      person = this.view && (await this.read(source, width, height, this.view));
+    }
+    if (person) this.seen = time;
+    this.unread = this.view ? time - this.seen : 0;
+    if (this.unread > PATIENCE) {
+      // YOLO can misjudge which way up the athlete is, and then the close-up is unreadable.
+      // So the next frame starts with it turned: 150, 300, 90... which covers every 30 degrees.
+      // Not sooner, because a wrong way up can also give poor joints that are then followed.
+      this.tilt = (this.tilt + 150) % 360;
+      this.view.angle += (this.tilt * Math.PI) / 180;
+    }
+    return person;
   }
 
   // ---- Close-up: RTMPose ----

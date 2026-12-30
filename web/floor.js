@@ -82,7 +82,10 @@ export class Floor {
     this.stored = time;
     // Every sighting of a foot gives a level that the floor is at or below, and so do hips
     // known to be resting. The lowest of them is the floor.
-    if (!HANGING.includes(family)) this.remember(this.now.feet, 0, time);
+    // Feet level with the hips or higher are in the air, whatever the network thinks.
+    const lowestHip = Math.max(...this.now.hips.filter(Boolean).map(([, y]) => y));
+    const under = this.now.feet.filter((foot) => foot?.[1] > lowestHip);
+    if (!HANGING.includes(family)) this.remember(under, 0, time);
     if (family === "seat") this.remember(this.now.hips, RESTING.hips, time);
     this.spots = this.spots.filter((s) => time - s.time < MEMORY);
   }

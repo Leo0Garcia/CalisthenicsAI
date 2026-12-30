@@ -1,29 +1,48 @@
-// Connects the camera, the pose model, the skill network and the page.
+// Connects the camera, the pose model, the skill network and the pages.
+import { compact, Holds, likeliest, NOT_A_SKILL } from "./holds.js";
+import { Figure, SKILLS } from "./figure.js";
 import { Floor } from "./floor.js";
+import { Follower } from "./follow.js";
+import { advise, measure, summary } from "./form.js";
 import { PoseFinder } from "./pose.js";
-import { classify, HoldTracker, Namer, normalise, Smoother } from "./skill.js";
+import { classify, HoldTracker, Namer, normalise, Smoother, title } from "./skill.js";
+import { Adviser } from "./view.js";
 
 const RUNTIME = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 const JOINT_FOUND = 0.3; // joints the pose model is less sure of count as missing
-const SIDES = [[5, 6], [11, 12], [13, 14]]; // shoulders, hips, knees
-const DOWN = { feet: "Feet still on the floor", hips: "Hips still on the floor" };
-const BONES = [
-  [5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12],
-  [11, 13], [13, 15], [12, 14], [14, 16], [0, 5], [0, 6],
-  [15, 21], [21, 17], [15, 17], [16, 22], [22, 18], [16, 18],
-];
+const FIRST_GOAL = 10; // seconds that fill the line before there is a best to beat
+const STAYS = 1; // seconds the drawing stays up while the athlete is lost, as a hold does
+const PAIRS = [[5, 6], [11, 12], [13, 14]]; // shoulders, hips, knees
+const WAITING = {
+  feet: ["Lift your feet", "The clock starts when they leave the floor."],
+  hips: ["Lift your hips", "The clock starts when they leave the floor."],
+};
 
 const $ = (id) => document.getElementById(id);
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const percent = (share) => `${Math.round(share * 100)}%`;
+const withArticle = (name) => `${["iron cross", "L-sit"].includes(name) ? "an" : "a"} ${name}`;
+const make = (tag, properties) => Object.assign(document.createElement(tag), properties);
+
 const video = $("video");
-const overlay = $("overlay");
 const smoothers = { family: new Smoother(), stage: new Smoother() };
+const adviser = new Adviser();
+const follower = new Follower();
 const floor = new Floor();
-let namer = null;
 const tracker = new HoldTracker();
+const saved = new Holds(() => localStorage);
+const mover = new Figure($("body"));
+mover.fill = 0;
+let namer = null;
 let models = null;
 let run = 0; // goes up whenever a source starts or stops, which ends the old loop
+let running = false;
 let facing = "environment";
-let listed = 0;
+let session; // the set being filmed or looked at; undefined means the last one saved
+let evidence = null; // what was seen during the current hold
+let collected = 0; // how many of the tracker's finished holds have been saved
+let drawn = null; // the body on the screen and the view around it
+let lastSeen = 0; // when the camera last saw the athlete, in seconds
 
 async function loadModels() {
   const gpu = Boolean(navigator.gpu && (await navigator.gpu.requestAdapter().catch(() => null)));
@@ -39,37 +58,81 @@ async function loadModels() {
   };
   const finder = await open(gpu ? "webgpu" : "wasm").catch((error) => {
     if (!gpu) throw error;
+    console.warn("The graphics chip can't run the models; using the processor.", error);
     return open("wasm");
   });
   return { finder, network };
 }
 
+// ---- Pages ----
+
+// The address says which page is showing, so the browser's back button works.
+function route() {
+  const page = { "#live": "live", "#holds": "holds" }[location.hash] ?? "home";
+  if (page === "live" && !running) return location.replace("#");
+  if (page !== "live" && running) finish();
+  const changed = $(page).hidden;
+  for (const id of ["home", "live", "holds"]) $(id).hidden = id !== page;
+  $("to-holds").hidden = !saved.all.length;
+  if (page === "holds") review();
+  if (!changed) return;
+  if (page !== "home") {
+    scrollTo(0, 0);
+    $(page).querySelector("h1").focus({ preventScroll: true });
+  } else if (location.hash.length > 1) {
+    document.querySelector(location.hash)?.scrollIntoView();
+  }
+}
+
+// Ends filming. The page to show next is up to the caller.
+function finish() {
+  run++;
+  running = false;
+  tracker.end();
+  collect();
+  release();
+  delete document.documentElement.dataset.holding;
+}
+
 async function begin(openSource) {
   const mine = ++run;
+  const buttons = document.querySelectorAll(".start");
   $("problem").hidden = true;
-  $("start").disabled = true;
-  $("start").textContent = "Loading…";
+  buttons.forEach((button) => (button.disabled = true));
   try {
     // Ask for the camera first: browsers want that to follow directly from the tap.
     await openSource();
+    if (mine !== run) return;
+    if (!running) session = Date.now(); // switching camera carries on with the same set
+    running = true;
+    forget();
+    say("Getting ready", models ? "" : "The first time takes a little longer.");
+    showTime(0);
+    $("goal").textContent = "";
+    $("body").classList.add("gone");
+    $("flip").hidden = !video.srcObject;
+    location.hash = "live";
     models ??= await loadModels();
     if (mine !== run) return;
     await video.play();
   } catch (error) {
-    if (mine === run) stop(explain(error));
+    if (mine !== run) return;
+    if (running) finish();
+    $("problem").textContent = explain(error);
+    $("problem").hidden = false;
+    location.replace("#");
+    route();
+    $("problem").scrollIntoView({ block: "center" });
     return;
   } finally {
-    $("start").disabled = false;
-    $("start").textContent = "Start camera";
+    buttons.forEach((button) => (button.disabled = false));
   }
-  $("intro").hidden = true;
-  $("controls").hidden = false;
-  $("flip").hidden = !video.srcObject;
-  $("stop").textContent = "Stop";
-  forget();
   namer = new Namer(models.network);
+  adviser.clear();
   floor.clear();
   models.finder.reset();
+  follower.clear();
+  animate(mine);
   loop(mine);
 }
 
@@ -97,7 +160,7 @@ function release() {
   video.srcObject = null;
   if (video.src) URL.revokeObjectURL(video.src);
   video.removeAttribute("src");
-  document.body.classList.remove("selfie");
+  video.classList.remove("selfie");
 }
 
 async function openCamera() {
@@ -109,7 +172,7 @@ async function openCamera() {
   video.srcObject = stream;
   const actual = stream.getVideoTracks()[0].getSettings().facingMode;
   // Laptop cameras do not report a direction; they face the person too.
-  document.body.classList.toggle("selfie", actual !== "environment");
+  video.classList.toggle("selfie", actual !== "environment");
 }
 
 async function openFile(file) {
@@ -117,65 +180,36 @@ async function openFile(file) {
   video.src = URL.createObjectURL(file);
 }
 
-function stop(problem) {
-  run++;
-  tracker.end();
-  release();
-  overlay.getContext("2d").clearRect(0, 0, overlay.width, overlay.height);
-  delete document.documentElement.dataset.holding;
-  $("intro").hidden = false;
-  $("controls").hidden = true;
-  $("guesses").replaceChildren();
-  $("speed").textContent = "";
-  say("Ready");
-  $("timer").textContent = "0.0";
-  listHolds();
-  if (problem) {
-    $("problem").textContent = problem;
-    $("problem").hidden = false;
-  }
-}
+// ---- Live ----
 
 async function loop(mine) {
   const { finder, network } = models;
-  let shown = 0;
-  let since = performance.now();
   while (mine === run) {
     await new Promise(requestAnimationFrame);
-    if (video.ended) {
-      tracker.end();
-      delete document.documentElement.dataset.holding;
-      say("Video finished");
-      $("stop").textContent = "Close video";
-      listHolds();
-      return;
-    }
+    if (mine !== run) return;
+    if (video.ended) return location.replace("#holds");
     const { videoWidth: width, videoHeight: height } = video;
     if (!width) continue;
     const time = video.srcObject ? performance.now() / 1000 : video.currentTime;
-    const person = await finder.find(video, width, height);
+    const person = await finder.find(video, width, height, time);
     if (mine !== run) return;
     show(person, network, width, height, time);
-
-    shown++;
-    const now = performance.now();
-    if (now - since > 1000) {
-      $("speed").textContent = `${Math.round((shown * 1000) / (now - since))} frames a second`;
-      shown = 0;
-      since = now;
-    }
   }
 }
 
 function show(person, network, width, height, time) {
-  draw(person, width, height);
   const whole =
-    person && SIDES.every((pair) => pair.some((joint) => person.joints[joint][2] >= JOINT_FOUND));
+    person && PAIRS.every((pair) => pair.some((joint) => person.joints[joint][2] >= JOINT_FOUND));
   if (!whole) {
     forget();
     tracker.update(time, null, 0);
-    $("guesses").replaceChildren();
-    settle(time, person ? "Step back so your whole body is in view" : "Looking for you", true);
+    collect();
+    const hidden = models.finder.unread > 1; // someone is there, but not from an angle that can be read
+    const looking = hidden
+      ? ["Move the camera", "Your joints can’t be read from this angle. Film from more to the side."]
+      : ["Looking for you", ""];
+    settle(time, person ? ["Step back", "Your whole body needs to be in view."] : looking);
+    follow(person, width, height);
     return;
   }
 
@@ -188,90 +222,202 @@ function show(person, network, width, height, time) {
   const seen = namer.likeliest(smooth.family);
   const pixels = person.joints.map(([x, y, confidence]) => [x * width, y * height, confidence]);
   floor.watch(time, pixels, JOINT_FOUND, seen.probability > 0.6 ? seen.id : "none");
-  const { family, skill, probability } = namer.name(smooth, floor.satUp());
+  const { family, skill, version, probability } = namer.name(smooth, floor.satUp());
   const down = floor.touching(family);
-  tracker.update(time, down ? null : skill, probability);
-  const ranked = network.families
-    .map(({ name }, i) => ({ name, probability: smooth.family[i] }))
-    .sort((a, b) => b.probability - a.probability);
-  $("guesses").replaceChildren(...ranked.slice(0, 3).map(guess));
-  settle(time, down ? DOWN[down] : "No skill", Boolean(down));
+  tracker.update(time, down ? null : skill, probability, { family, clear: version !== null });
+  const advice = skill && !down ? adviser.add(time, pixels, family, version) : "";
+  collect();
+  follow(person, width, height);
+  const same = !down && tracker.current?.family === family; // false during a wobble
+  if (same) remember(network.families.findIndex((f) => f.id === family), probability, smooth, drawn?.body, advice, pixels);
+  const { name } = network.families.find((f) => f.id === family);
+  const unclear = tracker.current?.clear === false ? ", version unclear" : "";
+  const about = `${percent(probability)} sure it’s ${withArticle(name)}${unclear}`;
+  const waiting = down ? WAITING[down] : ["Ready when you are", "Get into a skill and hold it."];
+  settle(time, waiting, same ? [about, advice] : undefined);
 }
 
-// Shows the current hold, or `otherwise` when there is none.
-function settle(time, otherwise, hint = false) {
+// Shows the current hold, or `waiting` when there is none. `reading` is what was just seen of
+// the hold; without it, as when the athlete is lost for a moment, the last one stays up.
+function settle(time, waiting, reading = [$("about").textContent, $("tip").textContent]) {
   const hold = tracker.current;
+  const seconds = hold ? time - hold.began : 0;
+  const best = hold?.clear ? saved.best(hold.skill) : 0;
   document.documentElement.toggleAttribute("data-holding", Boolean(hold));
-  say(hold ? hold.skill : otherwise, hint && !hold);
-  $("timer").textContent = (hold ? time - hold.began : 0).toFixed(1);
-  listHolds();
+  say(...(hold ? [capital(hold.skill), ...reading] : waiting));
+  showTime(seconds);
+  $("goal").textContent = !hold?.clear ? "" : best ? `Best ${best.toFixed(1)} s` : "First time";
+  mover.fill = seconds / (best || FIRST_GOAL);
 }
 
-function say(text, hint = false) {
-  const words = text[0].toUpperCase() + text.slice(1);
-  if ($("skill").textContent !== words) $("skill").textContent = words;
-  $("skill").classList.toggle("hint", hint);
+// One box per figure, so the time does not shake as it counts.
+function showTime(seconds) {
+  const text = seconds.toFixed(1);
+  if ($("timer").textContent === text) return;
+  $("timer").replaceChildren(...[...text].map((c) => make("span", { textContent: c, className: c === "." ? "point" : "" })));
 }
 
-function guess({ name, probability }) {
-  const item = document.createElement("li");
-  item.style.setProperty("--share", `${Math.round(probability * 100)}%`);
-  item.append(name, Object.assign(document.createElement("span"), {
-    textContent: `${Math.round(probability * 100)}%`,
-  }));
-  return item;
+function say(text, about, tip = "") {
+  if ($("skill").textContent !== text) $("skill").textContent = text;
+  if ($("about").textContent !== about) $("about").textContent = about;
+  if ($("tip").textContent !== tip) $("tip").textContent = tip;
 }
 
-function listHolds() {
-  for (; listed < tracker.finished.length; listed++) {
-    const { skill, seconds } = tracker.finished[listed];
-    const item = document.createElement("li");
-    item.append(
-      skill[0].toUpperCase() + skill.slice(1),
-      Object.assign(document.createElement("span"), { textContent: `${seconds.toFixed(1)}s` }),
-    );
-    $("holds").prepend(item);
-  }
-  $("empty").hidden = listed > 0;
-}
-
-function draw(person, width, height) {
-  if (overlay.width !== width || overlay.height !== height) {
-    overlay.width = width;
-    overlay.height = height;
-  }
-  const c = overlay.getContext("2d");
-  c.clearRect(0, 0, width, height);
+// Passes what the camera saw on to the drawing.
+function follow(person, width, height) {
   if (!person) return;
-  const at = ([x, y]) => [x * width, y * height];
-  const seen = (i) => person.joints[i][2] >= JOINT_FOUND;
-  c.lineWidth = Math.max(width, height) / 200;
-  c.lineCap = "round";
-  c.strokeStyle = "#ffcf33";
-  c.beginPath();
-  for (const [a, b] of BONES) {
-    if (!seen(a) || !seen(b)) continue;
-    c.moveTo(...at(person.joints[a]));
-    c.lineTo(...at(person.joints[b]));
-  }
-  c.stroke();
-  c.fillStyle = "#ffffff";
-  person.joints.forEach((joint, i) => {
-    if (!seen(i)) return;
-    c.beginPath();
-    c.arc(...at(joint), c.lineWidth, 0, 2 * Math.PI);
-    c.fill();
-  });
+  const mirror = video.classList.contains("selfie");
+  lastSeen = performance.now() / 1000;
+  follower.see(lastSeen, person.joints.map(([x, y, c]) => [(mirror ? 1 - x : x) * width, y * height, c]), JOINT_FOUND);
 }
 
-$("start").addEventListener("click", () => begin(openCamera));
-$("stop").addEventListener("click", () => stop());
+// Draws the athlete at every refresh of the screen, however fast the camera is read.
+function animate(mine) {
+  if (mine !== run) return;
+  const time = performance.now() / 1000;
+  const lost = time - lastSeen > STAYS;
+  if (lost) follower.clear();
+  drawn = follower.step(time);
+  if (drawn) mover.show(drawn.body, mover.fill, drawn.box);
+  $("body").classList.toggle("gone", !drawn);
+  requestAnimationFrame(() => animate(mine));
+}
+
+// Adds a frame to what is known about the current hold. The surest frame is its picture.
+function remember(family, probability, smooth, body, advice, pixels) {
+  const add = (sums, values) => values.map((v, i) => v + (sums?.[i] ?? 0));
+  if (evidence?.hold !== tracker.current) evidence = { hold: tracker.current, frames: 0, total: 0, sure: 0, shapes: [] };
+  evidence.family = family;
+  evidence.frames++;
+  evidence.total += probability;
+  evidence.shapes.push(measure(pixels));
+  if (advice) evidence.advice = advice;
+  evidence.families = add(evidence.families, smooth.family);
+  evidence.stages = add(evidence.stages, smooth.stage);
+  if (body && probability >= evidence.sure) Object.assign(evidence, { sure: probability, body });
+}
+
+// Saves holds the tracker has just finished.
+function collect() {
+  for (; collected < tracker.finished.length; collected++) {
+    const { skill, clear, seconds } = tracker.finished[collected];
+    if (!evidence?.body) continue;
+    const { families, stages } = models.network;
+    const { name, stages: allowed } = families[evidence.family];
+    const sums = evidence.stages.map((v, i) => (allowed?.includes(stages[i]) ? v : 0));
+    saved.add({
+      session, guess: skill, skill, clear, seconds,
+      advice: evidence.advice ?? "",
+      sure: evidence.total / evidence.frames,
+      family: name,
+      options: allowed ? likeliest(stages, sums) : likeliest(families.map((f) => f.name), evidence.families),
+      body: compact(evidence.body),
+      form: summary(evidence.shapes),
+    });
+  }
+}
+
+// ---- Your holds ----
+
+function review() {
+  const holds = saved.of(session);
+  const real = holds.filter((h) => h.skill !== NOT_A_SKILL);
+  const total = Math.round(real.reduce((sum, h) => sum + h.seconds, 0));
+  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  $("total").textContent = holds.length ? `${count(real.length, "hold")}, ${count(total, "second")}` : "No holds this time";
+  $("total-about").textContent = holds.length
+    ? "A full line means you matched your best."
+    : "A hold counts once your feet are off the floor for a second. Check that your whole body is in view.";
+  $("detail").hidden = !holds.length;
+  $("list").replaceChildren(...holds.map((hold) => {
+    const button = make("button", { type: "button" });
+    button.addEventListener("click", () => {
+      pick(hold, button);
+      // On a phone the details are below the list.
+      if ($("detail").getBoundingClientRect().top > innerHeight / 2) $("detail").scrollIntoView();
+    });
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.classList.add("figure");
+    svg.setAttribute("aria-hidden", "true");
+    button.append(svg, names(hold),
+      make("span", { className: "time", textContent: hold.seconds.toFixed(1) }));
+    new Figure(svg).show(hold.body, share(hold));
+    const item = make("li");
+    item.append(button);
+    return item;
+  }));
+  if (holds.length) pick(holds[0], $("list").querySelector("button"));
+}
+
+// The name in the list, which says so when the version was not clear.
+function names(hold) {
+  const name = make("span", { textContent: capital(hold.skill) });
+  if (!hold.clear) name.append(make("small", { textContent: "Version unclear" }));
+  return name;
+}
+
+const share = (hold) => (hold.skill === NOT_A_SKILL || !hold.clear ? 0 : hold.seconds / saved.best(hold.skill));
+
+const held = new Figure($("held"));
+
+function pick(hold, button) {
+  for (const other of $("list").querySelectorAll("button")) {
+    other.setAttribute("aria-pressed", other === button);
+  }
+  const best = saved.best(hold.skill);
+  held.show(hold.body, share(hold));
+  $("held").setAttribute("aria-label", "Your body during the hold");
+  $("held-name").textContent = capital(hold.skill);
+  $("held-time").textContent = hold.seconds.toFixed(1);
+  $("held-best").textContent =
+    hold.skill === NOT_A_SKILL ? "Not counted"
+    : !hold.clear ? "The version wasn’t clear, so this isn’t compared with your best."
+    : hold.seconds >= best ? "This is your best"
+    : `Your best is ${best.toFixed(1)} s`;
+  $("sure").textContent = `${percent(hold.sure)} sure it was ${withArticle(hold.family)}`;
+  $("options").replaceChildren(...hold.options.map(([name, part]) => {
+    const item = make("li");
+    item.style.setProperty("--share", percent(part));
+    item.append(make("span", { textContent: capital(name) }), make("span", { textContent: percent(part) }));
+    return item;
+  }));
+  $("held-tip").textContent = advise(hold, saved.of(hold.session));
+  $("fix-label").textContent = hold.clear ? "Wrong name? Fix it" : "Which version was it?";
+  $("fix").value = hold.clear ? hold.skill : "";
+  $("fixed").textContent = hold.skill === hold.guess ? "" : `Changed from ${hold.guess}.`;
+  $("fix").onchange = () => {
+    const kept = saved.rename(hold, $("fix").value);
+    const place = [...$("list").querySelectorAll("button")].indexOf(button);
+    review(); // a new name can change the bests of the other holds too
+    pick(hold, $("list").querySelectorAll("button")[place]);
+    if (!kept) $("fixed").textContent = "Changed, but this browser won’t save it after you close the page.";
+  };
+}
+
+$("fix").append(
+  Object.assign(new Option("Choose a name", ""), { disabled: true, hidden: true }),
+  ...SKILLS.map(({ name, stages }) => {
+    const group = make("optgroup", { label: capital(name) });
+    group.append(...stages.map((stage) => new Option(capital(title(stage, name)), title(stage, name))));
+    return group;
+  }),
+  new Option("Not a skill", NOT_A_SKILL),
+);
+
+for (const button of document.querySelectorAll(".start")) {
+  button.addEventListener("click", () => begin(openCamera));
+}
+$("stop").addEventListener("click", () => location.replace("#holds"));
 $("flip").addEventListener("click", () => {
   facing = facing === "environment" ? "user" : "environment";
   begin(openCamera);
 });
-$("file").addEventListener("change", ({ target }) => {
-  const [file] = target.files;
-  target.value = "";
-  if (file) begin(() => openFile(file));
-});
+for (const input of document.querySelectorAll(".file")) {
+  input.addEventListener("change", () => {
+    const [file] = input.files;
+    input.value = "";
+    if (file) begin(() => openFile(file));
+  });
+}
+addEventListener("hashchange", route);
+route();

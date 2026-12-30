@@ -13,9 +13,10 @@ const ANKLES = [15, 16];
 const SHOULDERS = [5, 6];
 
 // Skills with a straddle version, and where to film each from.
-const FROM = { pl: "", fl: "", bl: "", oafl: "", hs: "-front", flag: "-front" };
+const FROM = { pl: "", fl: "", bl: "", oafl: "", hs: "-handstand", flag: "-front" };
 
 const SAME_LINE = 12; // degrees between the legs
+const SIDE_ON = 0.3; // width of the shoulders in the picture, in torso lengths
 const KNEES_TOUCH = 0.3; // gaps between the knees and the ankles, in torso lengths
 const ANKLES_TOUCH = 0.4;
 
@@ -24,7 +25,7 @@ const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
 // joints: 23 rows of [x, y, confidence], x and y in pixels. family: the skill's id.
 // Returns null, or a reason: "feet-missing", "leg-hidden" or "legs-in-line", the last two
-// with "-front" added for skills best filmed from in front. It judges a single picture, so
+// with an ending for skills filmed from somewhere else. It judges a single picture, so
 // act on it only when most pictures of the last 1.5 seconds agree.
 export function viewProblem(joints, family, found = 0.3) {
   if (!Object.hasOwn(FROM, family)) return null;
@@ -42,7 +43,9 @@ export function viewProblem(joints, family, found = 0.3) {
     return Math.atan2(ankle[1] - hip[1], ankle[0] - hip[0]);
   });
   const turn = Math.abs(left - right) * (180 / Math.PI);
+  // From further round, a straddle would show, so legs in line really are together.
   const inLine =
+    between(...at(SHOULDERS)) < SIDE_ON * torso &&
     Math.min(turn, 360 - turn) < SAME_LINE &&
     between(...at(KNEES)) < KNEES_TOUCH * torso &&
     between(...at(ANKLES)) < ANKLES_TOUCH * torso;
@@ -50,10 +53,11 @@ export function viewProblem(joints, family, found = 0.3) {
 }
 
 export const ADVICE = {
-  "leg-hidden": "One leg is hidden. Film from halfway between your side and your feet.",
+  "leg-hidden": "One leg is hidden. Film from your side, a third of the way round to your feet.",
+  "leg-hidden-handstand": "One leg is hidden. Film from your side, a third of the way round to your front or back.",
   "leg-hidden-front": "One leg is hidden. Film from straight in front or behind.",
-  "legs-in-line": "Legs apart? Film from halfway between your side and your feet.",
-  "legs-in-line-front": "Legs apart? Film from in front or behind, not the side.",
+  "legs-in-line": "Legs apart? Film from your side, a third of the way round to your feet.",
+  "legs-in-line-handstand": "Legs apart? Film from your side, a third of the way round to your front or back.",
   "feet-missing": "Your feet are out of view. Step back or move the camera.",
 };
 

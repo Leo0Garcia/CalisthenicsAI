@@ -14,9 +14,10 @@ These clips test the classifier on people, cameras and places it has never seen.
 ## Camera
 
 1. Put the phone on a tripod or something solid. Do not hold it.
-2. Film front levers, back levers and planches from halfway between the side and the feet.
-   From the side one leg hides the other, and a straddle looks like a full hold. Film
-   V-sits from the side, and handstands, human flags, iron crosses and malteses from in
+2. Film front levers, back levers and planches from the side, moved a third of the way
+   round to the feet. From straight side-on one leg hides the other, and a straddle looks
+   like a full hold. Film handstands from the side, a third of the way round to the front or
+   back, L-sits and V-sits from the side, and human flags, iron crosses and malteses from in
    front. Then film a few from other angles, because people will not all use the best one.
 3. Keep the whole body in the picture for the whole clip, hands and feet included.
    Leave some space around it.

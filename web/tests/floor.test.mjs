@@ -131,6 +131,16 @@ test("the raised feet of a planche are not floor for the lever or flag after it"
   assert.equal(floor.touching("flag"), null);
 });
 
+test("raised feet are not floor, even when the network never settles on a lever", () => {
+  const session = new Session();
+  session.hold(standing(0), "none");
+  // Seen from an angle the body looks shorter, so the floor seen while standing is not used.
+  const lever = pose({
+    shoulder: [0, 0.6], hip: [-0.18, 0.64], knee: [-0.32, 0.67], ankle: [-0.48, 0.7], toe: [-0.54, 0.71],
+  });
+  assert.equal(session.hold(lever, "none", 7).touching("fl"), null);
+});
+
 test("a row under a low bar, heels on the floor, is not a front lever", () => {
   const session = new Session();
   session.hold(standing(0), "none");

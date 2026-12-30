@@ -5,51 +5,203 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>CalisthenicsAI</title>
     <meta name="description" content="Names the calisthenics skill you are holding and times it." />
-    <meta name="theme-color" content="#173a8c" />
+    <meta name="theme-color" content="#a5dbe8" />
     <link rel="icon" href="data:," />
+    <link rel="preload" href="fonts/special-gothic-expanded-one-400-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <main>
-      <section class="stage" aria-label="Video">
-        <video id="video" playsinline muted></video>
-        <canvas id="overlay" aria-hidden="true"></canvas>
-        <div class="intro" id="intro">
-          <h1>Hold a skill. It gets named and timed.</h1>
-          <p>
-            Prop the camera up side-on, a few metres back, with your whole body in view.
-            Keep it still, and stand where you'll hold the skill first, so it can find the
-            floor. The video stays on this device.
-          </p>
-          <div class="actions">
-            <button id="start" type="button">Start camera</button>
-            <label class="button quiet">
-              Open a video
-              <input id="file" type="file" accept="video/*" />
-            </label>
+    <main id="home">
+      <div class="hero">
+        <svg class="clouds" aria-hidden="true" viewBox="0 0 1440 600" preserveAspectRatio="xMidYMin slice">
+          <path d="M1010 150a44 44 0 0 1 82-22 58 58 0 0 1 108 8 40 40 0 0 1 62 34H980a30 30 0 0 1 30-20Z" />
+          <path d="M1050 440a34 34 0 0 1 64-16 46 46 0 0 1 86 8 30 30 0 0 1 46 26H1026a24 24 0 0 1 24-18Z" />
+        </svg>
+        <header>
+          <a class="name" href="#">CalisthenicsAI</a>
+          <nav aria-label="Main"><a href="#skills">Skills</a><a href="#filming">Filming</a><a href="#holds" id="to-holds" hidden>Your holds</a></nav>
+        </header>
+        <div class="screen">
+          <section class="stage" aria-label="Demonstration">
+            <div class="demo">
+              <p class="clock" id="clock" aria-hidden="true"></p>
+              <p class="skill" id="demo-skill">Hanging</p>
+              <p class="note" id="note">It names the hold by itself.</p>
+            </div>
+            <div class="tube"><i class="clamp"></i><i class="clamp"></i><svg id="athlete" viewBox="-1 -0.2 2 1.6" aria-hidden="true"></svg></div>
+            <div class="post left"></div>
+            <div class="post right"></div>
+            <p class="unseen" role="status" id="said"></p>
+          </section>
+          <section class="floor" aria-label="Start">
+            <div class="pitch">
+              <h1>Get into a hold. It names the skill and times it.</h1>
+              <p>There’s no menu to pick from. It watches through your camera or a video, and tells you which skill you’re in and which version. Free, and the video never leaves your device.</p>
+              <p id="problem" class="problem" role="alert" hidden></p>
+              <div class="actions">
+                <button type="button" class="button start">Start camera</button>
+                <label class="button quiet">Open a video<input class="file" type="file" accept="video/*" /></label>
+              </div>
+            </div>
+            <div class="try">
+              <button type="button" class="mat" id="mat" aria-describedby="about-mat">
+                <span class="press">Press and hold</span>
+                <span class="marks" aria-hidden="true">
+                  <span>Tuck</span><span>Advanced tuck</span><span>Straddle</span><span>Full</span>
+                </span>
+              </button>
+              <p id="about-mat">A demonstration, no camera needed.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="skills" id="skills" aria-label="Skills">
+        <div class="heading">
+          <p>Press an athlete to see their next version. If the tool can’t tell which version it is, it says so.</p>
+        </div>
+        <div class="frame">
+          <ul class="rig" id="hanging"></ul>
+          <ul class="rig" id="low"></ul>
+          <ul class="rig" id="tall"></ul>
+          <div class="feet">
+            <h2>The clock waits until your feet leave the floor</h2>
+            <svg id="down" role="img" aria-label="An athlete leaning forward on their hands with their feet still on the floor"></svg>
+            <svg id="up" role="img" aria-label="The same athlete in a straddle planche, feet off the floor"></svg>
           </div>
-          <p id="problem" class="problem" role="alert" hidden></p>
+        </div>
+        <div class="floor ground">
+          <p>Leaning in doesn’t start it. A hold counts once it lasts one second.</p>
+          <p class="count"><b>0.0</b> Feet down</p>
+          <p class="count"><b>3.2</b> Straddle planche</p>
         </div>
       </section>
 
-      <section class="readout">
-        <div class="now">
-          <p id="skill" aria-live="polite">Ready</p>
+      <section class="court" id="filming">
+        <div class="heading">
+          <h2>Put the camera down and step back</h2>
+          <p>Put it a few metres away, level and still, clear of where you could fall or step down. Keep your whole body in view. Stand where you’ll hold the skill first, so it can find the floor.</p>
+        </div>
+        <figure>
+          <svg viewBox="0 0 520 350" role="img" aria-label="Seen from above: the camera points at the athlete from their side, a third of the way round to their feet">
+            <path class="view" d="M298 306 10 140Q60 10 379 10Z" />
+            <use href="#above" transform="translate(60 60) scale(.8)" />
+            <use href="#camera" transform="translate(298 306) rotate(-120)" />
+          </svg>
+          <figcaption><b>Planches, levers and handstands</b> From your side, a third of the way round to your feet. For handstands, that’s round to your front or back.</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 520 350" role="img" aria-label="Seen from above: the camera points straight at the front of an athlete holding a human flag on a post">
+            <path class="view" d="M250 314 20 34Q250-14 480 34Z" />
+            <use href="#above-flag" transform="translate(120 30) scale(.8)" />
+            <use href="#camera" transform="translate(250 314) rotate(-90)" />
+          </svg>
+          <figcaption><b>Human flags</b> In front of you or behind you.</figcaption>
+        </figure>
+        <div class="last">
+          <div>
+            <h2>Before you start</h2>
+            <p>Come down feet first while you still have control. If anything hurts, stop and rest, and see a doctor if it’s bad or doesn’t improve.</p>
+          </div>
+          <div>
+            <h2>Your video stays with you</h2>
+            <p>It’s read on your device and never sent anywhere. Your holds and best times are saved in this browser, and you can correct a wrong name.</p>
+          </div>
+          <div class="actions">
+            <button type="button" class="button start">Start camera</button>
+            <label class="button quiet">Open a video<input class="file" type="file" accept="video/*" /></label>
+          </div>
+        </div>
+      </section>
+      <svg width="0" height="0" aria-hidden="true" class="unseen">
+        <defs>
+          <g id="legs-above">
+            <path fill="#24393c" d="M52 62h92v36H52q-14-18 0-36Z" />
+            <path fill="#a9653f" d="M170 64h130v13H170zM170 83h130v13H170z" />
+            <path fill="#fffdf4" d="M294 62h34q12 8 0 16h-34zM294 82h34q12 8 0 16h-34z" />
+            <path fill="#f4651c" d="M136 60h62v18h-62zM136 82h62v18h-62z" />
+          </g>
+          <g id="head-above">
+            <rect x="44" y="50" width="30" height="60" rx="14" fill="#24393c" />
+            <circle cx="24" cy="80" r="22" fill="#2b1d18" />
+          </g>
+          <g id="above">
+            <path d="M60 56 92 34M60 104l32 22" stroke="#a9653f" stroke-width="15" stroke-linecap="round" />
+            <circle cx="96" cy="32" r="9" fill="#a9653f" /><circle cx="96" cy="128" r="9" fill="#a9653f" />
+            <use href="#legs-above" /><use href="#head-above" />
+          </g>
+          <g id="above-flag">
+            <path d="M60 80H-4" stroke="#a9653f" stroke-width="15" stroke-linecap="round" />
+            <use href="#legs-above" /><use href="#head-above" />
+            <circle cx="-14" cy="80" r="17" fill="#f4651c" stroke="#24393c" stroke-width="6" />
+          </g>
+          <g id="camera"><rect x="-34" y="-24" width="42" height="48" rx="8" fill="#24393c" /><rect x="4" y="-12" width="14" height="24" rx="4" fill="#24393c" /></g>
+        </defs>
+      </svg>
+    </main>
+
+    <main id="live" hidden>
+      <div class="bar">
+        <button type="button" class="button quiet" id="stop">Stop</button>
+        <button type="button" class="button quiet" id="flip">Switch camera</button>
+        <video id="video" playsinline muted aria-label="Camera preview"></video>
+      </div>
+      <svg id="body" class="figure" aria-hidden="true"></svg>
+      <div class="readout">
+        <div>
+          <h1 id="skill" aria-live="polite" tabindex="-1">Getting ready</h1>
+          <p id="about"></p>
+          <p id="tip"></p>
+        </div>
+        <div>
+          <p id="goal"></p>
           <p id="timer" aria-hidden="true">0.0</p>
         </div>
-        <ol id="guesses" class="guesses" aria-label="Most likely skills"></ol>
-        <div class="log">
-          <h2>Holds</h2>
-          <ol id="holds"></ol>
-          <p id="empty">Holds of a second or more are listed here.</p>
-        </div>
-        <div class="controls" id="controls" hidden>
-          <button id="flip" type="button" class="quiet">Switch camera</button>
-          <button id="stop" type="button" class="quiet">Stop</button>
-        </div>
-        <p id="speed" class="speed"></p>
-      </section>
+      </div>
     </main>
+
+    <main id="holds" hidden>
+      <header class="bar">
+        <a class="name" href="#">CalisthenicsAI</a>
+        <div class="actions">
+          <label class="button quiet">
+            Open a video
+            <input class="file" type="file" accept="video/*" />
+          </label>
+          <button type="button" class="button start">Start another set</button>
+        </div>
+      </header>
+      <div class="review">
+        <section class="list">
+          <h1 id="total" tabindex="-1"></h1>
+          <p id="total-about"></p>
+          <ol id="list"></ol>
+        </section>
+        <section class="detail" id="detail" aria-label="Selected hold">
+          <svg id="held" class="figure" role="img"></svg>
+          <div class="result">
+            <div>
+              <h2 id="held-name" aria-live="polite"></h2>
+              <p id="held-best"></p>
+              <p id="held-tip"></p>
+            </div>
+            <p id="held-time"></p>
+          </div>
+          <div class="facts">
+            <div>
+              <h3 id="sure"></h3>
+              <ul id="options" class="options"></ul>
+            </div>
+            <div class="fix">
+              <label for="fix" id="fix-label">Wrong name? Fix it</label>
+              <select id="fix"></select>
+              <p id="fixed" role="status"></p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="home.js"></script>
     <script type="module" src="app.js"></script>
   </body>
 </html>

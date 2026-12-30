@@ -36,7 +36,13 @@ from calisthenicsai.data.schema import (
 )
 from calisthenicsai.ml.athlete import FAMILY_STAGES, STAGES, generate
 from calisthenicsai.ml.features import ASPECT_RATIO, mirror, normalise_keypoints
-from calisthenicsai.ml.progressions import FAMILIES, clear_stage, frames_to_hold, relabel
+from calisthenicsai.ml.progressions import (
+    FAMILIES,
+    clear_stage,
+    frames_to_hold,
+    hold_stage,
+    relabel,
+)
 from calisthenicsai.ml.split import split_by_video, video_table
 
 NAMES = {
@@ -124,9 +130,10 @@ def real_poses(df: pd.DataFrame, repeat_found: int = 1) -> Poses:
     keypoints = keypoint_array(df)
     video_family = df[VIDEO_COLUMN].map(video_table(df)).to_numpy()
     labels = df[LABEL_COLUMN].to_numpy()
-    to_hold = frames_to_hold(df[VIDEO_COLUMN].to_numpy(), df[FRAME_COLUMN].to_numpy(), labels)
+    video, frame = df[VIDEO_COLUMN].to_numpy(), df[FRAME_COLUMN].to_numpy()
+    to_hold = frames_to_hold(video, frame, labels)
     families, keep = relabel(keypoints, labels, video_family, to_hold)
-    stages = clear_stage(keypoints, families)
+    stages = hold_stage(clear_stage(keypoints, families), families, video, frame)
     found = keep & (families != labels)
     rows = np.concatenate([np.flatnonzero(keep), *[np.flatnonzero(found)] * (repeat_found - 1)])
     return Poses.build(keypoints[rows], families[rows], stages[rows])

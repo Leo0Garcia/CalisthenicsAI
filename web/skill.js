@@ -55,8 +55,9 @@ export const title = (stage, name) => (stage === "full" ? name : `${stage} ${nam
 
 const largest = (values) => values.indexOf(Math.max(...values));
 
-// Picks the family, then the likeliest stage that exists for it. While a family is being
-// held, the stage only changes when another one is clearly likelier, to avoid flicker.
+// Picks the family, then the likeliest stage that exists for it. A stage is only named once
+// it is clearly likelier than the rest: some camera angles hide which one it is, and then
+// the skill's plain name is shown. After that it only changes for another clear one.
 export class Namer {
   constructor(network, sure = 0.6) {
     Object.assign(this, { network, sure });
@@ -83,7 +84,8 @@ export class Namer {
     const total = allowed.reduce((a, b) => a + b, 0);
     const pick = best.stages ? this.network.stages[largest(allowed)] : "full";
     const share = total ? Math.max(...allowed) / total : 1;
-    if (best.id !== this.family || share >= this.sure) this.stage = pick;
+    if (best.id !== this.family) this.stage = "full";
+    if (share >= this.sure) this.stage = pick;
     this.family = best.id;
     return {
       family: best.id,

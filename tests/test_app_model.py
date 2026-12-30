@@ -5,7 +5,14 @@ import torch
 from calisthenicsai.data.schema import joint_index
 from calisthenicsai.ml.app_model import INPUT_SIZE, UNKNOWN, AppNet, Poses, as_dict, fit, predict
 from calisthenicsai.ml.athlete import FAMILY_STAGES, FOOT, POSES, STAGES, film, generate
-from calisthenicsai.ml.progressions import FAMILIES, clear_family, clear_stage, measure, relabel
+from calisthenicsai.ml.progressions import (
+    FAMILIES,
+    clear_family,
+    clear_stage,
+    hold_stage,
+    measure,
+    relabel,
+)
 
 
 def side_view(family: str, stage: str, seed: int = 0) -> np.ndarray:
@@ -20,6 +27,24 @@ def side_view(family: str, stage: str, seed: int = 0) -> np.ndarray:
 
 def up_in_picture(shot: np.ndarray, high: str, low: str) -> bool:
     return shot[0, joint_index(high), 1] < shot[0, joint_index(low), 1]
+
+
+def one_leg_missing(shots: np.ndarray) -> float:
+    """Share of shots with one whole leg found and the other one missing."""
+    seen = {s: shots[:, [joint_index(s + n) for n in ("Knee", "Ankle")], 2] > 0 for s in "LR"}
+    left, right = seen["L"], seen["R"]
+    return ((left.all(1) & ~right.any(1)) | (right.all(1) & ~left.any(1))).mean()
+
+
+def test_a_leg_behind_the_other_one_often_goes_missing():
+    rng = np.random.default_rng(0)
+
+    def shots(around: float, height: float) -> np.ndarray:
+        bodies = (POSES["pl"](rng, "full") for _ in range(200))
+        return np.array([film(body, rng, around=around, height=height) for body in bodies])
+
+    assert one_leg_missing(shots(90, 0)) > 0.2  # side-on, the near leg hides the far one
+    assert one_leg_missing(shots(90, 80)) < 0.05  # from above, both are in plain view
 
 
 def test_every_pose_can_be_filmed_from_anywhere():
@@ -89,6 +114,18 @@ def test_stage_is_left_open_when_the_picture_is_unclear():
     shot[0, joint_index("LKnee")] = 0
     shot[0, joint_index("RKnee")] = 0
     assert clear_stage(shot, np.array(["fl"]))[0] == ""
+
+
+def test_unclear_frames_take_the_stage_of_their_hold():
+    clear = ["full"] * 5 + [""]
+    mixed = ["full", "tuck"] * 3
+    stages = np.array([*clear, *mixed[:5], "", "", "full"], dtype=object)
+    families = np.array(["pl"] * 6 + ["fl"] * 6 + ["pl"] * 2)
+    video = np.array(["a"] * 6 + ["b"] * 6 + ["c"] * 2)
+    filled = hold_stage(stages, families, video, np.arange(14))
+    assert list(filled[:6]) == ["full"] * 6
+    assert filled[11] == ""  # the clear frames disagree
+    assert filled[12] == ""  # too few clear frames
 
 
 def test_skills_without_progressions_have_no_stage_label():

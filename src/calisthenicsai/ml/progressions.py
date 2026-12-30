@@ -200,3 +200,24 @@ def clear_stage(keypoints: np.ndarray, families: np.ndarray) -> np.ndarray:
         if out[i] not in FAMILY_STAGES.get(families[i], ()):
             out[i] = ""
     return out
+
+
+def hold_stage(
+    stages: np.ndarray, families: np.ndarray, video: np.ndarray, frame: np.ndarray
+) -> np.ndarray:
+    """Fill in unclear frames from the clear ones in the same hold.
+
+    `clear_stage` needs both legs in view, so on its own it never labels a frame where one
+    leg hides the other. A hold with at least 5 clear frames, 90% of them showing the same
+    progression, passes that label on to its unclear frames.
+    """
+    out = stages.copy()
+    order = np.lexsort((frame, video))
+    v, n, f = video[order], frame[order], families[order]
+    new_hold = (v[1:] != v[:-1]) | (f[1:] != f[:-1]) | (n[1:] - n[:-1] > 5)
+    for rows in np.split(order, np.flatnonzero(new_hold) + 1):
+        names, counts = np.unique(stages[rows][stages[rows] != ""], return_counts=True)
+        if counts.sum() >= 5 and counts.max() >= 0.9 * counts.sum():
+            unclear = rows[stages[rows] == ""]
+            out[unclear] = names[counts.argmax()]
+    return out

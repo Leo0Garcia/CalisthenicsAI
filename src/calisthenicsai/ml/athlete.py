@@ -145,7 +145,6 @@ class Body:
             else:
                 self.leg(side, hip + wobble[0], abs(wobble[1]) / 2, max(knee + wobble[2], 0))
 
-
     def above_floor(self, *joints: str, side: str = "LR") -> float:
         """Height of the lowest of these joints, taking the hands to be on the floor or
         on low bars. Positive means clear of it."""
@@ -444,6 +443,42 @@ POSES: dict[str, Callable[[np.random.Generator, str], Body]] = {
 }
 
 
+# Limbs that can hide a joint behind them: their two ends and half their thickness, in
+# body heights.
+LIMBS = [
+    ("Hip", "Knee", 0.045),
+    ("Knee", "Ankle", 0.03),
+    ("Heel", "BigToe", 0.025),
+    ("Shoulder", "Elbow", 0.03),
+    ("Elbow", "Wrist", 0.025),
+]
+LEG = ("Hip", "Knee", "Ankle", *FOOT)
+# Pose models place hips and shoulders from the torso, so they find them even when hidden.
+CAN_HIDE = ("Knee", "Ankle", *FOOT, "Elbow", "Wrist")
+
+
+def _behind_a_limb(names: list[str], points: np.ndarray, depth: np.ndarray) -> np.ndarray:
+    """Which joints the camera cannot see because another arm or leg is in front."""
+    hidden = np.zeros(len(names), bool)
+    for side in "LR":
+        for start, end, half_width in LIMBS:
+            a, b = names.index(side + start), names.index(side + end)
+            line = points[b] - points[a]
+            # The nearest point of the limb to each joint, as seen in the picture.
+            along = np.clip((points - points[a]) @ line / max(line @ line, 1e-9), 0, 1)
+            gap = np.linalg.norm(points - points[a] - along[:, None] * line, axis=1)
+            limb_depth = depth[a] + along * (depth[b] - depth[a])
+            hidden |= (
+                (gap * limb_depth < half_width)
+                & (limb_depth < depth - 0.02)
+                & [
+                    n[1:] in CAN_HIDE and (n[0], n[1:] in LEG) != (side, start in LEG)
+                    for n in names
+                ]
+            )
+    return hidden
+
+
 def film(
     body: Body, rng: np.random.Generator, around: float | None = None, height: float | None = None
 ) -> np.ndarray:
@@ -452,7 +487,8 @@ def film(
     `around` is the camera's direction in degrees, 90 being side-on for levers, planches
     and sits, and 0 looking along the body. `height` is how far it looks down (positive)
     or up. Both are random unless given. Joints get noise, some go missing, and left and
-    right legs are sometimes confused, as happens with a real pose model.
+    right legs are sometimes confused, as happens with a real pose model. In half of the
+    shots every joint behind another limb is missing; in the rest the model guesses it.
     """
     around = np.radians(rng.uniform(0, 360) if around is None else around)
     height = np.radians(rng.uniform(-25, 40) if height is None else height)
@@ -471,6 +507,7 @@ def film(
     depth = distance - points @ towards
     x, y = (points @ right) / depth, (points @ above) / depth
     x, y = x * np.cos(roll) - y * np.sin(roll), x * np.sin(roll) + y * np.cos(roll)
+    hidden = _behind_a_limb(names, np.stack([x, y], axis=1), depth) & (rng.random() < 0.5)
     scale = np.sqrt((x**2 + y**2).mean())
     noise = rng.normal(0, rng.uniform(0.01, 0.06), (2, len(names)))
     x, y = x / scale + noise[0], y / scale + noise[1]
@@ -482,7 +519,7 @@ def film(
     head = {"Nose", "LEye", "REye", "LEar", "REar"}
     for i, name in enumerate(names):
         chance = rate * (1.6 if far[i] else 0.6) + (0.15 if name in head or name[1:] in FOOT else 0)
-        if rng.random() < chance:
+        if rng.random() < chance or hidden[i]:
             continue
         if swap and name[1:] in ("Hip", "Knee", "Ankle", *FOOT):
             name = {"L": "R", "R": "L"}[name[0]] + name[1:]

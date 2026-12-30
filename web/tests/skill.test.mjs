@@ -38,6 +38,21 @@ test("names combine the stage and the family, and do not flicker", () => {
   assert.equal(name([0, 0, 1], [0.1, 0.9]), null);
 });
 
+test("a version is only named once it is clearly the likeliest", () => {
+  const network = {
+    stages: ["full", "straddle"],
+    families: [
+      { id: "pl", name: "planche", stages: ["full", "straddle"] },
+      { id: "fl", name: "front lever", stages: ["full", "straddle"] },
+    ],
+  };
+  const namer = new Namer(network);
+  const name = (family, stage) => namer.name({ family, stage }).skill;
+  assert.equal(name([1, 0], [0.45, 0.55]), "planche"); // could be either
+  assert.equal(name([1, 0], [0.2, 0.8]), "straddle planche");
+  assert.equal(name([0, 1], [0.45, 0.55]), "front lever"); // a new skill starts again
+});
+
 test("a measured lift turns sitting into an L-sit", () => {
   const network = {
     stages: ["full", "tuck"],

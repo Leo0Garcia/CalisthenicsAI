@@ -32,6 +32,11 @@ rest come from a simulated 3D athlete, posed in every version and seen by a came
 anywhere around it (`ml/athlete.py`). That also teaches the network camera angles the
 dataset has few examples of.
 
+From some sides, one leg hides the other, and the pose model leaves the hidden one out. The
+simulated athlete loses joints the same way, so the network learns that a missing leg does
+not mean the legs are apart. Full and straddle can still look the same from there, so the
+app shows the plain skill name until one version is clearly the likeliest.
+
 A position only counts as a skill once it is off the floor. The network can answer "feet
 on the floor" and "sitting", learned from real frames of athletes about to lift off and
 from the simulated athlete. The app also finds the floor itself (`web/floor.js`): the
@@ -47,16 +52,16 @@ through a full circle, it never lost them and read the body angle to within 1 de
 
 | Check | Skill | Version |
 |---|---|---|
-| 106 real frames labelled by eye, from test videos | 87 right (82%) | 42 of 54 right |
-| Simulated athlete, side-on | 91% | 90% |
-| Simulated athlete, 60 degrees to the body | 92% | 91% |
-| Simulated athlete, 30 degrees to the body | 90% | 91% |
-| Simulated athlete, looking along the body | 89% | 81% |
+| 106 real frames labelled by eye, from test videos | 84 right (79%) | 47 of 54 right |
+| Simulated athlete, side-on | 90% | 89% |
+| Simulated athlete, 60 degrees to the body | 90% | 88% |
+| Simulated athlete, 30 degrees to the body | 91% | 89% |
+| Simulated athlete, looking along the body | 87% | 80% |
 
 | Real frames called planche or maltese, test videos | Before | After |
 |---|---|---|
-| In position, feet still down (73 frames, 9 videos; lower is better) | 21% | 10% |
-| Held off the floor (2,139 frames, 31 videos; higher is better) | 94% | 92% |
+| In position, feet still down (73 frames, 9 videos; lower is better) | 21% | 14% |
+| Held off the floor (2,139 frames, 31 videos; higher is better) | 94% | 94% |
 
 That second table is the network alone. The floor measurement has only been checked on
 simulated clips. For planches and levers it is used only when the camera is near side-on.

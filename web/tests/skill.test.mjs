@@ -1,4 +1,4 @@
-// Run with: node --test web/tests/skill.test.mjs
+// Run with: node --test web/tests/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -36,6 +36,19 @@ test("names combine the stage and the family, and do not flicker", () => {
   assert.equal(name([0.9, 0, 0.1], [0.8, 0.2]), "front lever");
   assert.equal(name([0, 1, 0], [0.1, 0.9]), "iron cross");
   assert.equal(name([0, 0, 1], [0.1, 0.9]), null);
+});
+
+test("a measured lift turns sitting into an L-sit", () => {
+  const network = {
+    stages: ["full", "tuck"],
+    families: [
+      { id: "lsit", name: "L-sit", stages: ["full", "tuck"] },
+      { id: "seat", name: "sitting on the floor", stages: null },
+    ],
+  };
+  const guess = { family: [0.3, 0.7], stage: [1, 0] };
+  assert.equal(new Namer(network).name(guess).skill, null);
+  assert.equal(new Namer(network).name(guess, true).skill, "L-sit");
 });
 
 test("smoothing only uses the last moments", () => {

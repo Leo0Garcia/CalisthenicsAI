@@ -26,14 +26,34 @@ from torch import nn
 
 from calisthenicsai.config import ROOT, load_config
 from calisthenicsai.data.load import keypoint_array, load_raw
-from calisthenicsai.data.schema import COCO17, LABEL_COLUMN, SKILLS, VIDEO_COLUMN
+from calisthenicsai.data.schema import (
+    COCO17,
+    FRAME_COLUMN,
+    LABEL_COLUMN,
+    SKILLS,
+    VIDEO_COLUMN,
+    joint_index,
+)
 from calisthenicsai.ml.athlete import FAMILY_STAGES, STAGES, generate
 from calisthenicsai.ml.features import ASPECT_RATIO, mirror, normalise_keypoints
-from calisthenicsai.ml.model import INPUT_SIZE
-from calisthenicsai.ml.progressions import FAMILIES, clear_stage, relabel
+from calisthenicsai.ml.progressions import FAMILIES, clear_stage, frames_to_hold, relabel
 from calisthenicsai.ml.split import split_by_video, video_table
 
-NAMES = {**SKILLS, "hs": "handstand", "lsit": "L-sit"}
+NAMES = {
+    **SKILLS,
+    "hs": "handstand",
+    "lsit": "L-sit",
+    "feet": "feet on the floor",
+    "seat": "sitting on the floor",
+}
+# The 17 COCO joints plus heels and toes, which show whether a foot is on the floor. The
+# app's pose model (RTMPose, 26 points) finds all of them, and so does the dataset.
+JOINTS: list[str] = [
+    *COCO17,
+    "LBigToe", "RBigToe", "LSmallToe", "RSmallToe", "LHeel", "RHeel",
+]  # fmt: skip
+INPUT_SIZE = len(JOINTS) * 3
+
 UNKNOWN = -100  # label that nn.CrossEntropyLoss skips
 
 HIDDEN = (384, 192)
@@ -61,9 +81,16 @@ class AppNet(nn.Module):
         return self.family(x), self.stage(x)
 
 
+def inputs(keypoints: np.ndarray) -> torch.Tensor:
+    """Normalised poses with 1 or 0 for "this joint was found" in place of confidence."""
+    x = normalise_keypoints(keypoints, joints=JOINTS)
+    x[..., 2] = x[..., 2] > 0
+    return torch.from_numpy(x)
+
+
 @dataclass
 class Poses:
-    """Network inputs (frames, 17, 3) with family and stage indices."""
+    """Network inputs (frames, 23, 3) with family and stage indices."""
 
     x: torch.Tensor
     family: torch.Tensor
@@ -71,15 +98,14 @@ class Poses:
 
     @classmethod
     def build(cls, keypoints: np.ndarray, families: np.ndarray, stages: np.ndarray) -> Poses:
-        x = normalise_keypoints(keypoints)
-        x[..., 2] = x[..., 2] > 0
+        x = inputs(keypoints)
         family = [FAMILIES.index(f) for f in families]
         # "No skill" and single-version skills have no progression to learn.
         stage = [
             STAGES.index(s) if s and f in FAMILY_STAGES else UNKNOWN
             for f, s in zip(families, stages)
         ]
-        return cls(torch.from_numpy(x), torch.tensor(family), torch.tensor(stage))
+        return cls(x, torch.tensor(family), torch.tensor(stage))
 
     def __len__(self) -> int:
         return len(self.x)
@@ -98,7 +124,8 @@ def real_poses(df: pd.DataFrame, repeat_found: int = 1) -> Poses:
     keypoints = keypoint_array(df)
     video_family = df[VIDEO_COLUMN].map(video_table(df)).to_numpy()
     labels = df[LABEL_COLUMN].to_numpy()
-    families, keep = relabel(keypoints, labels, video_family)
+    to_hold = frames_to_hold(df[VIDEO_COLUMN].to_numpy(), df[FRAME_COLUMN].to_numpy(), labels)
+    families, keep = relabel(keypoints, labels, video_family, to_hold)
     stages = clear_stage(keypoints, families)
     found = keep & (families != labels)
     rows = np.concatenate([np.flatnonzero(keep), *[np.flatnonzero(found)] * (repeat_found - 1)])
@@ -143,7 +170,7 @@ def fit(train: Poses, checks: dict[str, Poses], seed: int, verbose: bool = False
     optimiser = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, EPOCHS)
     loss_fn = nn.CrossEntropyLoss(ignore_index=UNKNOWN)
-    flipped = torch.from_numpy(mirror(train.x.numpy()))
+    flipped = torch.from_numpy(mirror(train.x.numpy(), JOINTS))
 
     for epoch in range(1, EPOCHS + 1):
         model.train()
@@ -175,7 +202,7 @@ def as_dict(model: AppNet) -> dict:
     return {
         "families": [{"id": f, "name": NAMES[f], "stages": FAMILY_STAGES.get(f)} for f in FAMILIES],
         "stages": STAGES,
-        "joints": COCO17,
+        "joints": JOINTS,
         "hidden": [layer(model.first), layer(model.second)],
         "family": layer(model.family),
         "stage": layer(model.stage),
@@ -200,13 +227,12 @@ def main() -> None:
     # A few real frames with the expected answers, to check the browser code against.
     rows = np.random.default_rng(cfg.seed).choice(len(val), 20, replace=False)
     keypoints = keypoint_array(val)[rows]
-    poses = normalise_keypoints(keypoints)
-    poses[..., 2] = poses[..., 2] > 0
     with torch.no_grad():
-        family, stage = model(torch.from_numpy(poses).flatten(1))
+        family, stage = model(inputs(keypoints).flatten(1))
+    ours = keypoints[:, [joint_index(name) for name in JOINTS]]
     expected = {
         "aspect": ASPECT_RATIO,
-        "keypoints": np.round(keypoints[:, : len(COCO17)].astype(float), 6).tolist(),
+        "keypoints": np.round(ours.astype(float), 6).tolist(),
         "family": np.round(family.softmax(1).numpy().astype(float), 5).tolist(),
         "stage": np.round(stage.softmax(1).numpy().astype(float), 5).tolist(),
     }

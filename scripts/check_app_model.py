@@ -24,8 +24,14 @@ from calisthenicsai.ml.split import split_by_video
 def right(model: AppNet, poses: Poses) -> tuple[torch.Tensor, torch.Tensor]:
     """Whether each family is right, and whether each labelled stage is right."""
     family, stage = predict(model, poses.x)
+    # "Feet on the floor" and "sitting" are both ways of saying that no skill is held.
+    none = FAMILIES.index("none")
+    for name in ("feet", "seat"):
+        family[family == FAMILIES.index(name)] = none
     known = poses.stage != UNKNOWN
-    return family == poses.family, (stage == poses.stage)[known]
+    truth = poses.family.clone()
+    truth[truth >= FAMILIES.index("feet")] = none
+    return family == truth, (stage == poses.stage)[known]
 
 
 def main() -> None:

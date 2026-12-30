@@ -3,8 +3,8 @@
 
 export const MIN_CONFIDENCE = 0.05;
 
-// joints: 17 rows of [x, y, confidence], x and y from 0 to 1.
-// Returns the 51 network inputs: poses centred on the body and scaled to one size.
+// joints: 23 rows of [x, y, confidence], x and y from 0 to 1.
+// Returns the 69 network inputs: poses centred on the body and scaled to one size.
 export function normalise(joints, aspect, minConfidence = MIN_CONFIDENCE) {
   const found = joints.map((joint) => joint[2] >= minConfidence);
   const count = Math.max(found.filter(Boolean).length, 1);
@@ -64,7 +64,20 @@ export class Namer {
     this.stage = null;
   }
 
-  name({ family, stage }) {
+  likeliest(family) {
+    const i = largest(family);
+    return { id: this.network.families[i].id, probability: family[i] };
+  }
+
+  // satUp: the network may say "sitting", but the hips and feet are measurably off the
+  // floor, so its vote for sitting goes to the L-sit.
+  name({ family, stage }, satUp = false) {
+    if (satUp) {
+      const [seat, sit] = ["seat", "lsit"].map((id) =>
+        this.network.families.findIndex((f) => f.id === id),
+      );
+      family = family.map((p, i) => (i === sit ? p + family[seat] : i === seat ? 0 : p));
+    }
     const best = this.network.families[largest(family)];
     const allowed = this.network.stages.map((s, i) => (best.stages?.includes(s) ? stage[i] : 0));
     const total = allowed.reduce((a, b) => a + b, 0);
@@ -73,7 +86,8 @@ export class Namer {
     if (best.id !== this.family || share >= this.sure) this.stage = pick;
     this.family = best.id;
     return {
-      skill: best.id === "none" ? null : title(this.stage, best.name),
+      family: best.id,
+      skill: ["none", "feet", "seat"].includes(best.id) ? null : title(this.stage, best.name),
       probability: Math.max(...family),
     };
   }

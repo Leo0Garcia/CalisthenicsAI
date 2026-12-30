@@ -3,10 +3,9 @@ import pytest
 import torch
 
 from calisthenicsai.data.schema import joint_index
-from calisthenicsai.ml.app_model import UNKNOWN, AppNet, Poses, as_dict, fit, predict
-from calisthenicsai.ml.athlete import FAMILY_STAGES, POSES, STAGES, film, generate
-from calisthenicsai.ml.model import INPUT_SIZE
-from calisthenicsai.ml.progressions import FAMILIES, clear_family, clear_stage, measure
+from calisthenicsai.ml.app_model import INPUT_SIZE, UNKNOWN, AppNet, Poses, as_dict, fit, predict
+from calisthenicsai.ml.athlete import FAMILY_STAGES, FOOT, POSES, STAGES, film, generate
+from calisthenicsai.ml.progressions import FAMILIES, clear_family, clear_stage, measure, relabel
 
 
 def side_view(family: str, stage: str, seed: int = 0) -> np.ndarray:
@@ -39,6 +38,31 @@ def test_hands_are_on_the_right_side_of_the_body():
     assert up_in_picture(side_view("pl", "full"), "LShoulder", "LWrist")
     assert up_in_picture(side_view("hs", "full"), "LAnkle", "LWrist")
     assert up_in_picture(side_view("lsit", "full"), "LShoulder", "LHip")
+
+
+def test_feet_down_and_sitting_touch_the_floor_and_skills_do_not():
+    rng = np.random.default_rng(0)
+    for _ in range(30):
+        assert abs(POSES["feet"](rng, "full").above_floor(*FOOT)) < 0.03
+        assert POSES["pl"](rng, "tuck").above_floor(*FOOT) >= 0.045
+        assert POSES["lsit"](rng, "full").above_floor(*FOOT) > 0.03
+        assert POSES["lsit"](rng, "full").above_floor("Hip") > 0.07
+    # The arms cannot always reach, so sitting is checked on average.
+    seats = [POSES["seat"](rng, "full").above_floor(*FOOT) for _ in range(100)]
+    assert abs(np.median(seats)) < 0.03
+
+
+def test_position_without_a_label_is_feet_down_only_when_the_feet_are_low():
+    labels, video = np.array(["none"]), np.array(["pl"])
+    leans = [side_view("feet", "full", seed) for seed in range(20)]
+    found = [relabel(shot, labels, video)[0][0] for shot in leans]
+    assert set(found) <= {"feet", "none"} and found.count("feet") > 10
+    held = [relabel(side_view("pl", "full", seed), labels, video)[0][0] for seed in range(20)]
+    assert held.count("feet") < 5
+    # Right next to a hold the feet may be lifting, so the frame is not used.
+    lean = leans[found.index("feet")]
+    assert relabel(lean, labels, video, np.array([50.0]))[1][0]
+    assert not relabel(lean, labels, video, np.array([4.0]))[1][0]
 
 
 def test_front_lever_tucks_upwards_and_back_lever_downwards():

@@ -17,7 +17,9 @@ from calisthenicsai.ml.athlete import FAMILY_STAGES
 from calisthenicsai.ml.evaluate import CLASSES
 from calisthenicsai.ml.features import ASPECT_RATIO, MIN_CONFIDENCE
 
-FAMILIES: list[str] = [*CLASSES, "hs", "lsit"]
+# "feet" is a planche or maltese position with the feet still on the floor, "seat" an
+# L-sit position while still sitting. Neither counts as a skill.
+FAMILIES: list[str] = [*CLASSES, "hs", "lsit", "feet", "seat"]
 
 
 def positions(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATIO) -> np.ndarray:
@@ -120,10 +122,36 @@ def clear_family(keypoints: np.ndarray, video_family: np.ndarray, slack: float =
     return out
 
 
+def frames_to_hold(video: np.ndarray, frame: np.ndarray, labels: np.ndarray) -> np.ndarray:
+    """How many frames away each frame is from the nearest labelled skill in its video."""
+    out = np.full(len(labels), np.inf)
+    for name in np.unique(video):
+        rows = np.flatnonzero(video == name)
+        held = frame[rows][labels[rows] != "none"]
+        if len(held):
+            out[rows] = np.abs(frame[rows][:, None] - held[None]).min(axis=1)
+    return out
+
+
+def in_position(m: dict[str, np.ndarray]) -> np.ndarray:
+    """Body roughly flat with the arms pointing down, as in a planche."""
+    return (np.abs(m["torso_up"]) < 0.6) & (_mean(m["arm_up"]) < -0.5)
+
+
+def feet_are_low(m: dict[str, np.ndarray]) -> np.ndarray:
+    """Ankles about level with the hands, or lower."""
+    return m["feet_above_hands"] < 0.3
+
+
 def relabel(
-    keypoints: np.ndarray, labels: np.ndarray, video_family: np.ndarray
+    keypoints: np.ndarray,
+    labels: np.ndarray,
+    video_family: np.ndarray,
+    to_hold: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Labels with handstands, L-sits and tucks added, and a mask of frames to train on."""
+    """Labels with handstands, L-sits, tucks and "feet down" added, and a mask of frames
+    to train on. `to_hold` comes from `frames_to_hold`.
+    """
     new = labels.astype(object).copy()
     unlabelled = labels == "none"
     clear = clear_family(keypoints, video_family)
@@ -135,6 +163,15 @@ def relabel(
     m = measure(keypoints)
     level = (m["torso_up"] > 0.6) & _both(~(np.abs(m["thigh_up"]) > 0.45))
     keep &= ~(unlabelled & (clear == "") & level & ~_both(m["arm_up"] > 0))
+    # In a planche or maltese video, being in position without the skill label and with the
+    # feet no higher than the hands means they are on the floor. With the feet higher the
+    # athlete is swinging up or down. Those frames are left out, and so are frames right
+    # next to a hold, when the feet may be lifting.
+    ready = unlabelled & in_position(m) & np.isin(video_family, ["pl", "mal"]) & (clear == "")
+    near = np.zeros(len(labels), bool) if to_hold is None else to_hold <= 10
+    low = feet_are_low(m)
+    new[ready & low] = "feet"
+    keep[ready] = (low & ~near)[ready]
     # A one-arm handstand with both hands on the floor is a mislabel or a missed arm.
     keep &= ~((labels == "oahs") & (clear == "hs"))
     return new, keep

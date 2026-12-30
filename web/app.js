@@ -1,19 +1,23 @@
 // Connects the camera, the pose model, the skill network and the page.
+import { Floor } from "./floor.js";
 import { PoseFinder } from "./pose.js";
 import { classify, HoldTracker, Namer, normalise, Smoother } from "./skill.js";
 
 const RUNTIME = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
-const JOINT_FOUND = 0.2; // joints the pose model is less sure of count as missing
+const JOINT_FOUND = 0.3; // joints the pose model is less sure of count as missing
 const SIDES = [[5, 6], [11, 12], [13, 14]]; // shoulders, hips, knees
+const DOWN = { feet: "Feet still on the floor", hips: "Hips still on the floor" };
 const BONES = [
   [5, 7], [7, 9], [6, 8], [8, 10], [5, 6], [5, 11], [6, 12], [11, 12],
   [11, 13], [13, 15], [12, 14], [14, 16], [0, 5], [0, 6],
+  [15, 21], [21, 17], [15, 17], [16, 22], [22, 18], [16, 18],
 ];
 
 const $ = (id) => document.getElementById(id);
 const video = $("video");
 const overlay = $("overlay");
 const smoothers = { family: new Smoother(), stage: new Smoother() };
+const floor = new Floor();
 let namer = null;
 const tracker = new HoldTracker();
 let models = null;
@@ -26,17 +30,18 @@ async function loadModels() {
   const ort = await import(`${RUNTIME}${gpu ? "ort.webgpu.min.mjs" : "ort.wasm.min.mjs"}`);
   ort.env.wasm.wasmPaths = RUNTIME;
   const network = await (await fetch("models/skillnet.json")).json();
-  // The larger pose model is more accurate but needs a graphics chip to keep up.
-  const open = (size, provider) =>
-    ort.InferenceSession.create(`models/yolo26${size}-pose.onnx`, { executionProviders: [provider] });
-  let session;
-  try {
-    session = await open(gpu ? "s" : "n", gpu ? "webgpu" : "wasm");
-  } catch (error) {
+  const open = async (provider) => {
+    const load = (name) =>
+      ort.InferenceSession.create(`models/${name}.onnx`, { executionProviders: [provider] });
+    // The larger finder is more accurate but needs a graphics chip to keep up.
+    const finder = await load(provider === "webgpu" ? "yolo26s-pose" : "yolo26n-pose");
+    return new PoseFinder(ort, finder, await load("rtmpose-s-26"));
+  };
+  const finder = await open(gpu ? "webgpu" : "wasm").catch((error) => {
     if (!gpu) throw error;
-    session = await open("n", "wasm");
-  }
-  return { finder: new PoseFinder(ort, session), network };
+    return open("wasm");
+  });
+  return { finder, network };
 }
 
 async function begin(openSource) {
@@ -63,7 +68,8 @@ async function begin(openSource) {
   $("stop").textContent = "Stop";
   forget();
   namer = new Namer(models.network);
-  models.finder.previous = null;
+  floor.clear();
+  models.finder.reset();
   loop(mine);
 }
 
@@ -179,13 +185,17 @@ function show(person, network, width, height, time) {
     family: smoothers.family.add(time, raw.family),
     stage: smoothers.stage.add(time, raw.stage),
   };
-  const { skill, probability } = namer.name(smooth);
-  tracker.update(time, skill, probability);
+  const seen = namer.likeliest(smooth.family);
+  const pixels = person.joints.map(([x, y, confidence]) => [x * width, y * height, confidence]);
+  floor.watch(time, pixels, JOINT_FOUND, seen.probability > 0.6 ? seen.id : "none");
+  const { family, skill, probability } = namer.name(smooth, floor.satUp());
+  const down = floor.touching(family);
+  tracker.update(time, down ? null : skill, probability);
   const ranked = network.families
     .map(({ name }, i) => ({ name, probability: smooth.family[i] }))
     .sort((a, b) => b.probability - a.probability);
   $("guesses").replaceChildren(...ranked.slice(0, 3).map(guess));
-  settle(time, "No skill");
+  settle(time, down ? DOWN[down] : "No skill", Boolean(down));
 }
 
 // Shows the current hold, or `otherwise` when there is none.

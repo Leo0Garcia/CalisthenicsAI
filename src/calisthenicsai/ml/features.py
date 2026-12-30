@@ -128,8 +128,10 @@ def angle_features(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATIO) ->
     return np.stack(columns, axis=1).astype(np.float32)
 
 
-def normalise_keypoints(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATIO) -> np.ndarray:
-    """Network inputs from (frames, 25, 3) keypoints. Returns (frames, 17, 3).
+def normalise_keypoints(
+    keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATIO, joints: list[str] = COCO17
+) -> np.ndarray:
+    """Network inputs from (frames, 25, 3) keypoints. Returns (frames, len(joints), 3).
 
     For each frame, using only the joints the pose model found:
 
@@ -140,7 +142,7 @@ def normalise_keypoints(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATI
     Missing joints are placed at (0, 0) with confidence 0. The confidence channel
     is what lets the network tell "missing" apart from "at the centre of the body".
     """
-    keypoints = keypoints[:, : len(COCO17)]  # COCO joints come first in the dataset
+    keypoints = keypoints[:, [joint_index(name) for name in joints]]
     xy = _positions(keypoints, aspect_ratio)
     found = ~np.isnan(xy[..., :1])
     count = np.maximum(found.sum(axis=1, keepdims=True), 1)
@@ -154,19 +156,15 @@ def normalise_keypoints(keypoints: np.ndarray, aspect_ratio: float = ASPECT_RATI
     return np.concatenate([xy, confidence], axis=2).astype(np.float32)
 
 
-# For each joint, the index of the same joint on the other side of the body.
-MIRROR_INDEX: list[int] = [
-    joint_index({"L": "R", "R": "L"}[name[0]] + name[1:]) if name[0] in "LR" else i
-    for i, name in enumerate(COCO17)
-]
-
-
-def mirror(normalised: np.ndarray) -> np.ndarray:
+def mirror(normalised: np.ndarray, joints: list[str] = COCO17) -> np.ndarray:
     """Flip normalised keypoints left to right, as if the video had been mirrored.
 
     x changes sign, and left and right joints swap places so that "left elbow" is
     still the athlete's left elbow in the mirrored picture.
     """
-    flipped = normalised[..., MIRROR_INDEX, :].copy()
+    # For each joint, the index of the same joint on the other side of the body.
+    other = {"L": "R", "R": "L"}
+    swap = [joints.index(other[n[0]] + n[1:]) if n[0] in other else joints.index(n) for n in joints]
+    flipped = normalised[..., swap, :].copy()
     flipped[..., 0] *= -1
     return flipped

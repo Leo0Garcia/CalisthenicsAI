@@ -32,13 +32,34 @@ rest come from a simulated 3D athlete, posed in every version and seen by a came
 anywhere around it (`ml/athlete.py`). That also teaches the network camera angles the
 dataset has few examples of.
 
+A position only counts as a skill once it is off the floor. The network can answer "feet
+on the floor" and "sitting", learned from real frames of athletes about to lift off and
+from the simulated athlete. The app also finds the floor itself (`web/floor.js`): the
+camera stays still, so it remembers how low the ankles have been at each spot and measures
+the feet and hips up from there. That is what separates an L-sit from sitting, which look
+almost the same in a single picture.
+
+Two pose models work together (`web/pose.js`). YOLO26-pose finds the athlete once, then
+RTMPose reads 23 joints from a close-up, including heels and toes, and follows the athlete
+from frame to frame. The close-up is turned so that the body is upright, because pose
+models are poor at reading people who are upside down. In a test clip of a person turning
+through a full circle, it never lost them and read the body angle to within 1 degree.
+
 | Check | Skill | Version |
 |---|---|---|
-| 106 real frames labelled by eye, from test videos | 88 right (83%) | 45 of 54 right |
-| Simulated athlete, side-on | 92% | 90% |
-| Simulated athlete, 60 degrees to the body | 92% | 92% |
-| Simulated athlete, 30 degrees to the body | 93% | 89% |
-| Simulated athlete, looking along the body | 89% | 77% |
+| 106 real frames labelled by eye, from test videos | 87 right (82%) | 42 of 54 right |
+| Simulated athlete, side-on | 91% | 90% |
+| Simulated athlete, 60 degrees to the body | 92% | 91% |
+| Simulated athlete, 30 degrees to the body | 90% | 91% |
+| Simulated athlete, looking along the body | 89% | 81% |
+
+| Real frames called planche or maltese, test videos | Before | After |
+|---|---|---|
+| In position, feet still down (73 frames, 9 videos; lower is better) | 21% | 10% |
+| Held off the floor (2,139 frames, 31 videos; higher is better) | 94% | 92% |
+
+That second table is the network alone. The floor measurement has only been checked on
+simulated clips. For planches and levers it is used only when the camera is near side-on.
 
 These are checks, not a test score. Unclear frames were left out of the hand labels, and
 the way L-sits are picked out was improved after a first look at them. Real tuck, one-leg
@@ -56,7 +77,8 @@ uv run python scripts/experiments.py            # every experiment, slow
 uv run python scripts/final_test.py             # test-set scores
 uv run python -m calisthenicsai.ml.app_model    # network for the camera app
 uv run python scripts/check_app_model.py       # checks on it
-node --test web/tests/skill.test.mjs            # browser code against Python
+uv run python scripts/check_feet.py            # feet down against held
+node --test web/tests/*.test.mjs                # browser code
 ```
 
 ## Data
@@ -146,7 +168,7 @@ From one training run, before smoothing (`scripts/error_analysis.py`):
 - Labels are per frame, and the exact frame where a hold starts is a judgement call.
 - Each frame is classified on its own, and smoothing uses frames from just after the
   current one, so a live version would lag slightly.
-- The camera app uses a different pose model (YOLO26-pose) from the one that made the
+- The camera app uses different pose models from the one that made the
   dataset. The network relied heavily on the original confidence scores: setting them
   all to 1 lowered validation macro-F1 from 0.875 to 0.613. The app therefore uses a
   separate network that sees only whether each joint was found. Its accuracy on camera
@@ -173,4 +195,4 @@ Segmentation. VISAPP 2024, pages 182-190.
 ## Licence
 
 AGPL-3.0, because the camera app includes YOLO26-pose from Ultralytics, which uses that
-licence. The keypoints dataset belongs to its authors and is not included.
+licence. RTMPose is from OpenMMLab's MMPose, under Apache 2.0. The keypoints dataset belongs to its authors and is not included.

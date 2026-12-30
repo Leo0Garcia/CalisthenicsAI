@@ -39,6 +39,14 @@ def _unit(v: Vector) -> Vector:
     return v / np.linalg.norm(v)
 
 
+# Heights above the floor, in body heights, of joints that are resting on it.
+WRIST_HEIGHT = 0.03  # palm flat
+SEATED_HIP = 0.055
+HEEL_DOWN_ANKLE = 0.04
+SOLE_BELOW_ANKLE = 0.035
+ON_TOES_ANKLE = 0.085
+
+
 class Body:
     """Turns joint angles into 3D joint positions, in units of the athlete's height."""
 
@@ -51,6 +59,8 @@ class Body:
         self.torso, self.shoulder, self.hip = size(0.29), size(0.105), size(0.055)
         self.upper_arm, self.forearm = size(0.17), size(0.15)
         self.thigh, self.shin = size(0.235), size(0.235)
+        # Height of the bars the hands hold: often none, sometimes parallettes.
+        self.bars = 0.0 if rng.random() < 0.5 else rng.uniform(0.04, 0.2)
         self.at: dict[str, Vector] = {}
         for side, sign in (("L", 1), ("R", -1)):
             self.at[side + "Hip"] = sign * self.hip * self.left
@@ -75,6 +85,13 @@ class Body:
         flat = -np.cos(f) * self.up + np.sin(f) * self.front
         return np.cos(o) * flat + sign * np.sin(o) * self.left
 
+    def press_down(self) -> None:
+        """Push the shoulders away from the ears, which is what lifts the hips off the
+        floor in an L-sit."""
+        drop = self.rng.uniform(0.025, 0.06)
+        for side in "LR":
+            self.at[side + "Shoulder"] = self.at[side + "Shoulder"] - drop * self.up
+
     def arm(self, side: str, forward: float, out: float = 0, bend: float = 0) -> None:
         elbow = self.at[side + "Shoulder"] + self.upper_arm * self.limb(side, forward, out)
         self.at[side + "Elbow"] = elbow
@@ -85,12 +102,28 @@ class Body:
         self.at[side + "Elbow"] = self.at[side + "Shoulder"] + self.upper_arm * direction
         self.at[side + "Wrist"] = self.at[side + "Elbow"] + self.forearm * direction
 
-    def leg(self, side: str, hip: float, out: float = 0, knee: float = 0) -> None:
+    def leg(
+        self, side: str, hip: float, out: float = 0, knee: float = 0, foot: float | None = None
+    ) -> None:
         """hip 0 is in line with the body, 90 lifts the thigh to the front. knee 0 is
-        straight, 90 a right angle."""
+        straight, 90 a right angle. foot 0 points the toes in line with the shin, 90 is
+        flat, as when standing. By default the toes are mostly pointed."""
         joint = self.at[side + "Hip"] + self.thigh * self.limb(side, hip, out)
         self.at[side + "Knee"] = joint
         self.at[side + "Ankle"] = joint + self.shin * self.limb(side, hip - knee, out)
+        if foot is None:
+            relaxed = self.rng.random() < 0.25
+            foot = self.rng.uniform(45, 100) if relaxed else self.rng.uniform(-5, 45)
+        self.foot(side, hip - knee, out, foot)
+
+    def foot(self, side: str, shin: float, out: float, angle: float) -> None:
+        along = self.limb(side, shin + angle, out)  # from heel to toes
+        sole = self.limb(side, shin + angle - 90, out)  # from ankle to sole
+        across = np.cross(along, sole) * (1 if side == "L" else -1)  # towards the big toe
+        ankle = self.at[side + "Ankle"] + SOLE_BELOW_ANKLE * sole
+        self.at[side + "Heel"] = ankle - 0.03 * along
+        self.at[side + "BigToe"] = ankle + 0.105 * along + 0.012 * across
+        self.at[side + "SmallToe"] = ankle + 0.085 * along - 0.03 * across
 
     def legs(self, stage: str) -> None:
         """Legs of a lever, planche or flag at a given progression."""
@@ -113,6 +146,15 @@ class Body:
                 self.leg(side, hip + wobble[0], abs(wobble[1]) / 2, max(knee + wobble[2], 0))
 
 
+    def above_floor(self, *joints: str, side: str = "LR") -> float:
+        """Height of the lowest of these joints, taking the hands to be on the floor or
+        on low bars. Positive means clear of it."""
+        names = [s + joint for joint in joints for s in side]
+        floor = min(self.at["LWrist"][1], self.at["RWrist"][1]) - WRIST_HEIGHT - self.bars
+        return min(self.at[name][1] for name in names) - floor
+
+
+FOOT = ("Heel", "BigToe", "SmallToe")
 UP = np.array([0.0, 1.0, 0.0])
 ALONG = np.array([1.0, 0.0, 0.0])
 SIDE = np.array([0.0, 0.0, 1.0])
@@ -151,12 +193,91 @@ def back_lever(rng, stage: str) -> Body:
     return body
 
 
+def _clear_of_floor(make: Callable[[], Body], joints: tuple[str, ...], margin: float) -> Body:
+    """Redraw a pose until the given joints are at least `margin` off the floor."""
+    for _ in range(100):
+        body = make()
+        if body.above_floor(*joints) >= margin:
+            return body
+    return body
+
+
 def planche(rng, stage: str) -> Body:
-    body = Body(rng, _tilt(rng.normal(4, 9)), -UP)
-    body.legs(stage)
-    lean, out = rng.uniform(35, 85), rng.uniform(-3, 18)
+    def make() -> Body:
+        body = Body(rng, _tilt(rng.normal(4, 9)), -UP)
+        body.legs(stage)
+        lean, out = rng.uniform(35, 85), rng.uniform(-3, 18)
+        for side in "LR":
+            body.arm(side, lean + rng.normal(0, 3), out, rng.normal(0, 4))
+        return body
+
+    return _clear_of_floor(make, ("Knee", *FOOT), 0.045)
+
+
+def feet_down(rng, stage: str) -> Body:
+    """In position for a planche or maltese, with the feet still on the floor."""
+    wide = rng.random() < 0.3  # maltese arms
+    lean = rng.uniform(15, 60) if wide else rng.uniform(35, 92)
+    out = rng.uniform(42, 75) if wide else rng.uniform(-3, 20)
+    if rng.random() < 0.7:  # legs straight, on the toes
+        hip, knee = rng.normal(5, 9), abs(rng.normal(0, 8))
+    else:  # crouched, about to push off into a tuck
+        hip, knee = rng.uniform(60, 125), rng.uniform(60, 130)
+    spread = rng.uniform(0, 35) if rng.random() < 0.3 else abs(rng.normal(0, 4))
+    wobble = rng.normal(0, 3, (2, 3))
+    flat = rng.random() < 0.25
+    ankle = HEEL_DOWN_ANKLE if flat else rng.uniform(ON_TOES_ANKLE - 0.02, ON_TOES_ANKLE + 0.02)
+    size_state = rng.bit_generator.state
+
+    def tilted(degrees: float) -> Body:
+        # The same athlete each time, so that only the slope of the body changes.
+        rng.bit_generator.state = size_state
+        body = Body(rng, _tilt(degrees), -UP)
+        for i, side in enumerate("LR"):
+            body.leg(side, hip + wobble[i, 0], spread, max(knee + wobble[i, 1], 0))
+            body.arm(side, lean - degrees * 0.5 + wobble[i, 2], out)
+        return body
+
+    # Lower the feet by sloping the body until they rest on the floor.
+    slopes = np.linspace(-35, 60, 96)
+    gaps = [abs(tilted(s).above_floor("Ankle") - ankle) for s in slopes]
+    body = tilted(slopes[int(np.argmin(gaps))])
+    # Then turn each foot until its lowest point is on the floor.
+    for i, side in enumerate("LR"):
+        shin = hip + wobble[i, 0] - max(knee + wobble[i, 1], 0)
+
+        def off_floor(angle: float, side: str = side, shin: float = shin) -> float:
+            body.foot(side, shin, spread, angle)
+            return abs(body.above_floor(*FOOT, side=side) - 0.005)
+
+        body.foot(side, shin, spread, min(np.linspace(40, 170, 53), key=off_floor))
+    return body
+
+
+def seated(rng, stage: str) -> Body:
+    """In position for an L-sit, still sitting on the floor."""
+    lean = np.radians(rng.normal(-4, 8))
+    body = Body(rng, np.cos(lean) * UP + np.sin(lean) * ALONG, ALONG)
+    leg = body.thigh + body.shin
+    bent = rng.random() < 0.3
     for side in "LR":
-        body.arm(side, lean + rng.normal(0, 3), out, rng.normal(0, 4))
+        spread = abs(rng.normal(0, 6))
+        if bent:  # knees up, feet flat
+            knee = rng.uniform(70, 120)
+            lift = np.degrees(np.arctan2(np.sin(np.radians(knee)), 1 + np.cos(np.radians(knee))))
+            body.leg(side, 90 + np.degrees(lean) + lift, spread, knee, knee - lift)
+        else:
+            drop = np.degrees(np.arcsin((SEATED_HIP - HEEL_DOWN_ANKLE) / leg))
+            level = 90 + np.degrees(lean) - drop
+            foot = rng.uniform(25, 100)
+            body.leg(side, level + abs(rng.normal(0, 1)), spread, abs(rng.normal(0, 4)), foot)
+        # Hands beside the hips, on the floor. The elbows take up any slack.
+        shoulder = body.at[side + "Shoulder"][1]
+        reach = shoulder - body.at[side + "Hip"][1] + SEATED_HIP - WRIST_HEIGHT - body.bars
+        swing = rng.uniform(-25, 15)
+        level_reach = (body.upper_arm + body.forearm) * np.cos(np.radians(swing) + lean)
+        bend = np.degrees(np.arccos(np.clip(reach / level_reach, 0.2, 1)))
+        body.arm(side, swing - bend, rng.uniform(0, 18), 2 * bend)
     return body
 
 
@@ -212,8 +333,18 @@ def handstand(rng, stage: str, one_arm: bool = False) -> Body:
 
 
 def l_sit(rng, stage: str) -> Body:
+    """Hips and feet off the floor, legs level."""
+
+    def make() -> Body:
+        return _clear_of_floor(lambda: _l_sit(rng, stage), FOOT, 0.035)
+
+    return _clear_of_floor(make, ("Hip",), SEATED_HIP + 0.02)
+
+
+def _l_sit(rng, stage: str) -> Body:
     lean = np.radians(rng.normal(-3, 9))
     body = Body(rng, np.cos(lean) * UP + np.sin(lean) * ALONG, ALONG)
+    body.press_down()
     hip = 90 + np.degrees(lean) + rng.normal(0, 9)  # thighs level with the ground
     one = rng.choice(["L", "R"])
     for side in "LR":
@@ -228,6 +359,7 @@ def l_sit(rng, stage: str) -> Body:
 def v_sit(rng, stage: str) -> Body:
     back = np.radians(rng.uniform(0, 50))
     body = Body(rng, np.cos(back) * UP - np.sin(back) * ALONG, ALONG)
+    body.press_down()
     raised = rng.uniform(28, 85)  # legs above level, in degrees
     spread = rng.uniform(0, 30) if rng.random() < 0.3 else abs(rng.normal(0, 4))
     for side in "LR":
@@ -238,17 +370,17 @@ def v_sit(rng, stage: str) -> Body:
 
 def no_skill(rng, stage: str) -> Body:
     """Everyday and in-between poses that must not be named as a skill."""
-    kind = rng.integers(0, 13)
+    kind = rng.choice([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12])
     r = rng.uniform
     lean = np.radians(r(-10, 25))
     body = Body(rng, np.cos(lean) * UP + np.sin(lean) * ALONG, ALONG)
     if kind <= 2:  # standing or walking, arms anywhere below the shoulders
         for side in "LR":
-            body.leg(side, r(-25, 30), abs(rng.normal(0, 8)), r(0, 30))
+            body.leg(side, r(-25, 30), abs(rng.normal(0, 8)), r(0, 30), r(70, 110))
             body.arm(side, r(-30, 80), r(0, 35), r(0, 110))
     elif kind == 3:  # squatting or crouching, hands towards the floor
         for side in "LR":
-            body.leg(side, r(90, 140), r(0, 35), r(90, 150))
+            body.leg(side, r(90, 140), r(0, 35), r(90, 150), r(70, 120))
             body.arm(side, r(20, 90), r(0, 20), r(0, 60))
     elif kind == 4:  # sitting on the floor or a chair, elbows bent
         knee = r(0, 110)
@@ -265,11 +397,6 @@ def no_skill(rng, stage: str) -> Body:
         for side in "LR":
             body.leg(side, r(-20, 35), abs(rng.normal(0, 5)), r(0, 90))
             body.arm(side, rng.normal(0, 10), r(0, 18), r(0, 20))
-    elif kind == 7:  # push-up or plank: feet on the floor, body sloping up to the shoulders
-        body = Body(rng, _tilt(r(8, 30)), -UP)
-        for side in "LR":
-            body.leg(side, rng.normal(5, 8), r(0, 12), r(0, 12))
-            body.arm(side, r(75, 100), r(0, 25), r(0, 15))
     elif kind == 8:  # crow or frog stand: bent arms, knees on elbows
         body = Body(rng, _tilt(r(-30, 15)), -UP)
         for side in "LR":
@@ -311,6 +438,8 @@ POSES: dict[str, Callable[[np.random.Generator, str], Body]] = {
     "oahs": lambda rng, stage: handstand(rng, stage, one_arm=True),
     "lsit": l_sit,
     "vsit": v_sit,
+    "feet": feet_down,
+    "seat": seated,
     "none": no_skill,
 }
 
@@ -352,10 +481,10 @@ def film(
     rate = rng.choice([0.0, 0.05, 0.2], p=[0.4, 0.4, 0.2])
     head = {"Nose", "LEye", "REye", "LEar", "REar"}
     for i, name in enumerate(names):
-        chance = rate * (1.6 if far[i] else 0.6) + (0.15 if name in head else 0)
+        chance = rate * (1.6 if far[i] else 0.6) + (0.15 if name in head or name[1:] in FOOT else 0)
         if rng.random() < chance:
             continue
-        if swap and name[1:] in ("Hip", "Knee", "Ankle"):
+        if swap and name[1:] in ("Hip", "Knee", "Ankle", *FOOT):
             name = {"L": "R", "R": "L"}[name[0]] + name[1:]
         # 0.1 keeps the pose small and centred, like a person in a real frame.
         out[joint_index(name)] = (0.5 + 0.1 * x[i] / ASPECT_RATIO, 0.5 - 0.1 * y[i], 1)
@@ -367,10 +496,13 @@ def generate(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Keypoints, family and stage for `per_stage` poses of every skill and progression."""
     keypoints, families, stages = [], [], []
-    skills = [f for f in POSES if f != "none"]
+    skills = [f for f in POSES if f not in ("none", "feet", "seat")]
     plan = [(f, s, per_stage) for f in skills for s in FAMILY_STAGES.get(f, ("full",))]
     total = sum(n for _, _, n in plan)
     plan.append(("none", "full", int(total * none_share / (1 - none_share))))
+    # These two are told apart from a planche and an L-sit by small differences, so the
+    # network gets more of them.
+    plan += [("feet", "full", 4 * per_stage), ("seat", "full", 3 * per_stage)]
     for family, stage, count in plan:
         for _ in range(count):
             keypoints.append(film(POSES[family](rng, stage), rng))

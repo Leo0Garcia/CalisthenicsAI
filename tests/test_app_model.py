@@ -1,0 +1,99 @@
+import numpy as np
+import pytest
+import torch
+
+from calisthenicsai.data.schema import joint_index
+from calisthenicsai.ml.app_model import UNKNOWN, AppNet, Poses, as_dict, fit, predict
+from calisthenicsai.ml.athlete import FAMILY_STAGES, POSES, STAGES, film, generate
+from calisthenicsai.ml.model import INPUT_SIZE
+from calisthenicsai.ml.progressions import FAMILIES, clear_family, clear_stage, measure
+
+
+def side_view(family: str, stage: str, seed: int = 0) -> np.ndarray:
+    """A level, side-on shot with every joint visible."""
+    rng = np.random.default_rng(seed)
+    for _ in range(200):
+        shot = film(POSES[family](rng, stage), rng, around=90, height=5)
+        if (shot[:17, 2] > 0).all():
+            return shot[None]
+    raise AssertionError("no complete shot")
+
+
+def up_in_picture(shot: np.ndarray, high: str, low: str) -> bool:
+    return shot[0, joint_index(high), 1] < shot[0, joint_index(low), 1]
+
+
+def test_every_pose_can_be_filmed_from_anywhere():
+    keypoints, families, stages = generate(5, np.random.default_rng(0))
+    assert keypoints.shape[1:] == (25, 3)
+    assert np.isfinite(keypoints).all()
+    assert keypoints[..., :2].min() >= 0 and keypoints[..., :2].max() <= 1
+    assert set(families) == set(FAMILIES)
+    for family, allowed in FAMILY_STAGES.items():
+        assert set(stages[families == family]) == set(allowed)
+
+
+def test_hands_are_on_the_right_side_of_the_body():
+    assert up_in_picture(side_view("fl", "full"), "LWrist", "LShoulder")
+    assert up_in_picture(side_view("bl", "full"), "LWrist", "LShoulder")
+    assert up_in_picture(side_view("pl", "full"), "LShoulder", "LWrist")
+    assert up_in_picture(side_view("hs", "full"), "LAnkle", "LWrist")
+    assert up_in_picture(side_view("lsit", "full"), "LShoulder", "LHip")
+
+
+def test_front_lever_tucks_upwards_and_back_lever_downwards():
+    assert up_in_picture(side_view("fl", "advanced tuck"), "LKnee", "LHip")
+    assert up_in_picture(side_view("bl", "advanced tuck"), "LHip", "LKnee")
+
+
+def test_measured_angles_match_the_pose():
+    full, tuck = (measure(side_view("pl", s)) for s in ("full", "tuck"))
+    assert full["knee"].min() > 140 and full["hip"].min() > 140
+    assert tuck["knee"].max() < 120 and tuck["hip"].max() < 110
+
+
+def test_clear_poses_are_found_among_unlabelled_frames():
+    found = [
+        clear_family(side_view("hs", "full", seed), np.array(["oahs"]))[0] for seed in range(20)
+    ]
+    assert found.count("hs") > 12
+    assert set(found) <= {"hs", ""}
+
+
+def test_stage_is_left_open_when_the_picture_is_unclear():
+    shot = side_view("fl", "full")
+    shot[0, joint_index("LKnee")] = 0
+    shot[0, joint_index("RKnee")] = 0
+    assert clear_stage(shot, np.array(["fl"]))[0] == ""
+
+
+def test_skills_without_progressions_have_no_stage_label():
+    poses = Poses.build(side_view("ic", "full"), np.array(["ic"]), np.array(["full"]))
+    assert poses.stage[0] == UNKNOWN
+
+
+def test_training_learns_family_and_stage():
+    rng = np.random.default_rng(1)
+    plan = [("fl", "full"), ("fl", "tuck"), ("hs", "full")] * 500
+    shots = np.array([film(POSES[f](rng, s), rng, around=90, height=5) for f, s in plan])
+    poses = Poses.build(shots, *(np.array(c) for c in zip(*plan)))
+    model = fit(poses, {}, seed=0)
+    family, stage = predict(model, poses.x)
+    assert (family == poses.family).float().mean() > 0.95
+    assert (stage == poses.stage)[poses.family == FAMILIES.index("fl")].float().mean() > 0.85
+
+
+def test_exported_weights_reproduce_the_network():
+    torch.manual_seed(0)
+    model = AppNet().eval()
+    exported = as_dict(model)
+    assert exported["stages"] == STAGES
+    x = np.random.default_rng(0).normal(size=INPUT_SIZE)
+    values = x
+    for layer in exported["hidden"]:
+        values = np.maximum(np.array(layer["weight"]) @ values + np.array(layer["bias"]), 0)
+    with torch.no_grad():
+        answers = model(torch.tensor(x, dtype=torch.float32))
+    for head, answer in zip(("family", "stage"), answers):
+        ours = np.array(exported[head]["weight"]) @ values + np.array(exported[head]["bias"])
+        assert ours == pytest.approx(answer.numpy(), abs=2e-3)

@@ -15,6 +15,7 @@ training:
   max_epochs: 40
   patience: 8          # stop after this many epochs without a better validation macro-F1
   mirror: true         # randomly flip training poses left to right
+  use_confidence: true # false gives the network only "found" or "missing" for each joint
 
 evaluation:
   smoothing_window: 15 # average predictions over this many frames (about 0.6 s at 24 fps)

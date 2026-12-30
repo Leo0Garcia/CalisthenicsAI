@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>CalisthenicsAI</title>
+    <meta name="description" content="Names the calisthenics skill you are holding and times it." />
+    <meta name="theme-color" content="#173a8c" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <section class="stage" aria-label="Video">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="intro" id="intro">
+          <h1>Hold a skill. It gets named and timed.</h1>
+          <p>
+            Prop the camera up side-on, a few metres back, with your whole body in view.
+            The video stays on this device.
+          </p>
+          <div class="actions">
+            <button id="start" type="button">Start camera</button>
+            <label class="button quiet">
+              Open a video
+              <input id="file" type="file" accept="video/*" />
+            </label>
+          </div>
+          <p id="problem" class="problem" role="alert" hidden></p>
+        </div>
+      </section>
+
+      <section class="readout">
+        <div class="now">
+          <p id="skill" aria-live="polite">Ready</p>
+          <p id="timer" aria-hidden="true">0.0</p>
+        </div>
+        <ol id="guesses" class="guesses" aria-label="Most likely skills"></ol>
+        <div class="log">
+          <h2>Holds</h2>
+          <ol id="holds"></ol>
+          <p id="empty">Holds of a second or more are listed here.</p>
+        </div>
+        <div class="controls" id="controls" hidden>
+          <button id="flip" type="button" class="quiet">Switch camera</button>
+          <button id="stop" type="button" class="quiet">Stop</button>
+        </div>
+        <p id="speed" class="speed"></p>
+      </section>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

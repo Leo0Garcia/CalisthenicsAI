@@ -1,8 +1,48 @@
 # CalisthenicsAI
 
-Classifies calisthenics skills from 2D pose keypoints, one video frame at a time.
+Recognises calisthenics skills from video. A pose model finds the athlete's joints, and
+a small neural network names the skill they are holding: back lever, front lever, human
+flag, iron cross, maltese, one-arm front lever, one-arm handstand, planche or V-sit.
 
-Status: work in progress. Results below are filled in as they are measured.
+On 123 videos kept back for the final test, it scores 0.884 macro-F1 (0.871 accuracy).
+
+## Camera app
+
+```bash
+python3 -m http.server 8000 -d web
+```
+
+Open http://localhost:8000 and start the camera, or open a video file. The page names
+the skill, times the hold and keeps a list. Everything runs in the browser, so the
+video never leaves the device. An internet connection is needed to load ONNX Runtime.
+
+The app also names skills the dataset has no labels for:
+
+| Skill | Versions |
+|---|---|
+| Front lever, one-arm front lever, back lever, planche | tuck, advanced tuck, half lay, one-leg, straddle, full |
+| Human flag | tuck, advanced tuck, one-leg, straddle, full |
+| Handstand | tuck, straddle, full |
+| L-sit | tuck, one-leg, full |
+| Maltese, iron cross, V-sit, one-arm handstand | full |
+
+It learned them from two sources. Some were already in the dataset's unlabelled frames,
+because athletes pass through tucks and two-arm handstands on the way into a skill. The
+rest come from a simulated 3D athlete, posed in every version and seen by a camera placed
+anywhere around it (`ml/athlete.py`). That also teaches the network camera angles the
+dataset has few examples of.
+
+| Check | Skill | Version |
+|---|---|---|
+| 106 real frames labelled by eye, from test videos | 88 right (83%) | 45 of 54 right |
+| Simulated athlete, side-on | 92% | 90% |
+| Simulated athlete, 60 degrees to the body | 92% | 92% |
+| Simulated athlete, 30 degrees to the body | 93% | 89% |
+| Simulated athlete, looking along the body | 89% | 77% |
+
+These are checks, not a test score. Unclear frames were left out of the hand labels, and
+the way L-sits are picked out was improved after a first look at them. Real tuck, one-leg
+and straddle examples are few, so those versions still need testing on filmed clips.
 
 ## Setup
 
@@ -13,6 +53,10 @@ uv run pytest
 uv run python -m calisthenicsai.ml.baseline     # logistic regression
 uv run python -m calisthenicsai.ml.train        # neural network
 uv run python scripts/experiments.py            # every experiment, slow
+uv run python scripts/final_test.py             # test-set scores
+uv run python -m calisthenicsai.ml.app_model    # network for the camera app
+uv run python scripts/check_app_model.py       # checks on it
+node --test web/tests/skill.test.mjs            # browser code against Python
 ```
 
 ## Data
@@ -53,24 +97,29 @@ grouped by video. See Limitations.
 
 ## Results
 
-Validation set (14,915 frames from 122 videos). **The test set has not been used yet**,
-so these numbers are slightly optimistic: the best epoch and the smoothing window were
-chosen on this same data. Network scores are the average of three training runs.
+Test set: 14,733 frames from 123 videos, opened once, after every setting was fixed.
+Network scores are the average of three training runs.
 
-| Model | Accuracy | Macro-F1 |
-|---|---|---|
-| Always predict the most common class | 0.231 | 0.038 |
-| Logistic regression | 0.767 | 0.780 |
-| Logistic regression, smoothed | 0.798 | 0.813 |
-| Neural network | 0.844 | 0.852 |
-| Neural network, smoothed | 0.863 | 0.872 |
+| Model | Accuracy | Macro-F1 | Macro-F1 on validation |
+|---|---|---|---|
+| Always predict the most common class | 0.227 | 0.037 | 0.038 |
+| Logistic regression | 0.772 | 0.791 | 0.780 |
+| Logistic regression, smoothed | 0.796 | 0.817 | 0.813 |
+| Neural network | 0.854 | 0.867 | 0.852 |
+| Neural network, smoothed | 0.871 | **0.884** | 0.872 |
 
-![Network confusion matrix](figures/network_val_confusion.png)
+Redrawing the test videos at random 2,000 times gives a 95% range of 0.847 to 0.911 for
+the smoothed network, and 0.041 to 0.100 for its lead over the smoothed baseline.
+
+![Test confusion matrix](figures/test_confusion.png)
+
+The weakest classes are "none" (F1 0.743) and one-arm front lever (0.827), in the run
+shown above.
 
 ### Why the split matters
 
 Splitting frames at random, instead of by video, puts near-copies of validation frames
-in training. The score rises without the model getting any better:
+in training. On validation data, the score rises without the model getting any better:
 
 | Model | Split by video | Random frames | Overstated by |
 |---|---|---|---|
@@ -92,12 +141,16 @@ From one training run, before smoothing (`scripts/error_analysis.py`):
 
 - The dataset has no athlete identifier, so sets are separated by video, not by person.
   Neighbouring video numbers look more alike than distant ones, which suggests the same
-  athlete or session can appear in both training and validation. Scores on people the
-  model has never seen may be lower.
+  athlete or session can appear in more than one set. Scores on people the model has
+  never seen may be lower.
 - Labels are per frame, and the exact frame where a hold starts is a judgement call.
 - Each frame is classified on its own, and smoothing uses frames from just after the
   current one, so a live version would lag slightly.
-- The dataset has one-arm handstands but no regular handstands.
+- The camera app uses a different pose model (YOLO26-pose) from the one that made the
+  dataset. The network relied heavily on the original confidence scores: setting them
+  all to 1 lowered validation macro-F1 from 0.875 to 0.613. The app therefore uses a
+  separate network that sees only whether each joint was found. Its accuracy on camera
+  footage has not been measured, and the test score above is not a score for the app.
 
 ## Layout
 
@@ -107,6 +160,7 @@ src/calisthenicsai/data      download, schema and loading
 src/calisthenicsai/viz       plotting
 src/calisthenicsai/ml        features, split, baseline, model, training, evaluation
 scripts              experiments, error analysis, plots and animations
+web                  camera app (runs in the browser)
 tests                tests for the data pipeline, features, split and training loop
 docs                 plan, glossary, function list, experiment log
 ```
@@ -115,3 +169,8 @@ docs                 plan, glossary, function list, experiment log
 
 A. Finocchiaro, G. M. Farinella, A. Furnari. Calisthenics Skills Temporal Video
 Segmentation. VISAPP 2024, pages 182-190.
+
+## Licence
+
+AGPL-3.0, because the camera app includes YOLO26-pose from Ultralytics, which uses that
+licence. The keypoints dataset belongs to its authors and is not included.

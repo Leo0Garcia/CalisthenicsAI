@@ -136,7 +136,10 @@ def smoothed_result(
 def datasets(
     train: pd.DataFrame, val: pd.DataFrame, cfg: TrainingConfig
 ) -> tuple[PoseDataset, PoseDataset]:
-    return PoseDataset(train, augment=cfg.mirror), PoseDataset(val)
+    return (
+        PoseDataset(train, augment=cfg.mirror, use_confidence=cfg.use_confidence),
+        PoseDataset(val, use_confidence=cfg.use_confidence),
+    )
 
 
 if __name__ == "__main__":

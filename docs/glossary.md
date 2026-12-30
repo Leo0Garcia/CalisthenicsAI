@@ -44,3 +44,7 @@
 | Early stopping | Ending training when the validation score stops improving, and keeping the best epoch. | `fit` |
 | Hyperparameter | A setting chosen by a person rather than learned, such as the learning rate. | `config.yaml` |
 | Temporal smoothing | Averaging predictions over neighbouring frames to remove flicker. | `ml/smooth.py` |
+| Synthetic data | Training examples made by a program instead of collected. | `ml/athlete.py` |
+| Projection | Turning 3D points into the flat picture a camera would see. | `film` in `ml/athlete.py` |
+| Sim-to-real gap | The drop in accuracy when a model trained on simulated data meets real data. | Experiment log, 2026-12-29 |
+| Multi-task network | One network with several outputs that share hidden layers, here skill and version. | `AppNet` in `ml/app_model.py` |

@@ -20,6 +20,7 @@ class TrainingConfig:
     max_epochs: int
     patience: int
     mirror: bool
+    use_confidence: bool
 
 
 @dataclass(frozen=True)

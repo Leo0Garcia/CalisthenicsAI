@@ -19,10 +19,17 @@ class PoseDataset(Dataset):
     With `augment=True` each pose is flipped left to right half of the time. A
     mirrored planche is still a planche, so this gives the network more variety for
     free. Only training data is augmented.
+
+    With `use_confidence=False` each joint's confidence becomes 1 for found and 0 for
+    missing. Confidence scores mean different things in different pose models, so a
+    network that will be used with another pose model should not rely on them.
     """
 
-    def __init__(self, df: pd.DataFrame, augment: bool = False):
-        self.poses = torch.from_numpy(normalise_keypoints(keypoint_array(df)))
+    def __init__(self, df: pd.DataFrame, augment: bool = False, use_confidence: bool = True):
+        poses = normalise_keypoints(keypoint_array(df))
+        if not use_confidence:
+            poses[..., 2] = poses[..., 2] > 0
+        self.poses = torch.from_numpy(poses)
         self.mirrored = torch.from_numpy(mirror(self.poses.numpy())) if augment else None
         class_index = {name: i for i, name in enumerate(CLASSES)}
         self.labels = torch.from_numpy(

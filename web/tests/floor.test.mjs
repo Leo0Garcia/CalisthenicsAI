@@ -120,6 +120,25 @@ test("a hold that was under way before the floor was seen still counts", () => {
   assert.equal(new Session().hold(lever, "fl").touching("fl"), null);
 });
 
+test("the raised feet of a planche are not floor for the lever or flag after it", () => {
+  const session = new Session();
+  session.hold(standing(0), "none");
+  session.hold(pose({ shoulder: [0, 0.34], ...flat, wrist: [-0.15, 0.03] }), "pl");
+  session.hold(standing(0), "none");
+  const lever = pose({ shoulder: [0, 0.36], ...flat, wrist: [-0.05, 0.68] });
+  const floor = session.hold(lever, "none"); // before the network is sure
+  assert.equal(floor.touching("fl"), null);
+  assert.equal(floor.touching("flag"), null);
+});
+
+test("a row under a low bar, heels on the floor, is not a front lever", () => {
+  const session = new Session();
+  session.hold(standing(0), "none");
+  const row = { shoulder: [0, 0.4], hip: [-0.27, 0.27], knee: [-0.49, 0.16], ankle: [-0.7, 0.04] };
+  const joints = pose({ ...row, toe: [-0.72, 0.12], heel: [-0.73, 0.005], wrist: [0, 0.72] });
+  assert.equal(session.hold(joints, "fl").touching("fl"), "feet");
+});
+
 test("a planche lean is feet down even if nothing was seen before it", () => {
   const joints = lean.map((joint, i) => ([9, 10].includes(i) ? [340, GROUND - 15, 0.9] : joint));
   assert.equal(new Session().hold(joints, "pl").touching("pl"), "feet");

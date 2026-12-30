@@ -120,14 +120,14 @@ export class Floor {
     }
   }
 
-  // Height of the lower foot or hip above the floor, or null if that stretch of floor has
-  // not been seen.
-  height(part) {
+  // Height of the lower foot or hip above the floor, or null if no floor has been seen
+  // `within` that many body heights to the side.
+  height(part, within = NEARBY) {
     if (!this.now) return null;
     const { size } = this.now;
     const heights = this.now[part].filter(Boolean).map(([x, y]) => {
       const near = this.spots
-        .filter((s) => Math.abs(s.x - x) < NEARBY * size)
+        .filter((s) => Math.abs(s.x - x) < within * size)
         .filter((s) => Math.abs(s.size / size - 1) < SAME_DISTANCE)
         .map((s) => s.y);
       return near.length ? (Math.max(...near) - y) / size : null;
@@ -157,9 +157,9 @@ export class Floor {
   touching(family) {
     if (family === "feet") return "feet";
     if (family === "seat") return "hips";
-    const below = (part, level) => {
+    const below = (part, level, within) => {
       if (part === "feet" && this.feetAboveHands()) return false;
-      const height = this.height(part);
+      const height = this.height(part, within);
       return height !== null && height < level;
     };
     if (["lsit", "vsit"].includes(family)) {
@@ -167,7 +167,11 @@ export class Floor {
       return below("hips", HIPS_CLEAR) ? "hips" : null;
     }
     if (["pl", "mal", "fl", "oafl", "bl", "flag"].includes(family)) {
-      return this.now?.sideOn && below("feet", FEET_CLEAR) ? "feet" : null;
+      // A lever or flag swings the feet over a stretch where no foot has stood, and where the
+      // raised feet of an earlier hold may be the only sighting. So use the lowest floor seen
+      // anywhere. The camera is side-on, so the floor is level across the picture.
+      const within = ["pl", "mal"].includes(family) ? NEARBY : Infinity;
+      return this.now?.sideOn && below("feet", FEET_CLEAR, within) ? "feet" : null;
     }
     return null;
   }

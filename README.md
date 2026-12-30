@@ -12,9 +12,10 @@ On 123 videos kept back for the final test, it scores 0.884 macro-F1 (0.871 accu
 python3 -m http.server 8000 -d web
 ```
 
-Open http://localhost:8000 and start the camera, or open a video file. The page names
-the skill, times the hold and keeps a list. Everything runs in the browser, so the
-video never leaves the device. An internet connection is needed to load ONNX Runtime.
+Open http://localhost:8000. Use the camera or open a video. The page names the skill and
+version, times the hold, and opens a list of your holds when you stop or the video ends.
+Holds and best times are saved in your browser, and you can correct a wrong name. Nothing
+is uploaded. An internet connection is needed to load ONNX Runtime.
 
 The app also names skills the dataset has no labels for:
 
@@ -33,9 +34,15 @@ anywhere around it (`ml/athlete.py`). That also teaches the network camera angle
 dataset has few examples of.
 
 From some sides, one leg hides the other, and the pose model leaves the hidden one out. The
-simulated athlete loses joints the same way, so the network learns that a missing leg does
-not mean the legs are apart. Full and straddle can still look the same from there, so the
-app shows the plain skill name until one version is clearly the likeliest.
+simulated athlete loses joints the same way, so the network learns that one leg settles
+little. Full and straddle can still look the same from there, so until one version is
+clearly the likeliest the app says that the version is unclear.
+
+The app also says when the camera is in a bad place and where to move it (`web/view.js`).
+Side-on is close to the worst direction for telling a straddle from a full hold: a simulated
+straddle planche is named correctly 49% of the time from there, and 93% from halfway between
+the side and the feet. Sometimes the pose model draws both legs along the near one. That
+looks exactly like a full hold from the side, so the app can only ask "Legs apart?".
 
 A position only counts as a skill once it is off the floor. The network can answer "feet
 on the floor" and "sitting", learned from real frames of athletes about to lift off and
@@ -52,18 +59,19 @@ through a full circle, it never lost them and read the body angle to within 1 de
 
 | Check | Skill | Version |
 |---|---|---|
-| 106 real frames labelled by eye, from test videos | 84 right (79%) | 47 of 54 right |
-| Simulated athlete, side-on | 90% | 89% |
-| Simulated athlete, 60 degrees to the body | 90% | 88% |
-| Simulated athlete, 30 degrees to the body | 91% | 89% |
-| Simulated athlete, looking along the body | 87% | 80% |
+| 106 real frames labelled by eye, from test videos | 88 right (83%) | 46 of 54 right |
+| Simulated athlete, side-on | 90% | 84% |
+| Simulated athlete, 60 degrees to the body | 90% | 86% |
+| Simulated athlete, 30 degrees to the body | 90% | 87% |
+| Simulated athlete, looking along the body | 87% | 78% |
 
 | Real frames called planche or maltese, test videos | Before | After |
 |---|---|---|
-| In position, feet still down (73 frames, 9 videos; lower is better) | 21% | 14% |
+| In position, feet still down (73 frames, 9 videos; lower is better) | 21% | 11% |
 | Held off the floor (2,139 frames, 31 videos; higher is better) | 94% | 94% |
 
-That second table is the network alone. The floor measurement has only been checked on
+The simulated athlete now also loses a whole leg in some pictures, which makes those rows
+harder than before. The second table is the network alone. The floor measurement has only been checked on
 simulated clips. For planches and levers it is used only when the camera is near side-on.
 
 These are checks, not a test score. Unclear frames were left out of the hand labels, and

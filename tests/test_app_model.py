@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from calisthenicsai.data.schema import joint_index
+from calisthenicsai.ml import athlete
 from calisthenicsai.ml.app_model import INPUT_SIZE, UNKNOWN, AppNet, Poses, as_dict, fit, predict
 from calisthenicsai.ml.athlete import FAMILY_STAGES, FOOT, POSES, STAGES, film, generate
 from calisthenicsai.ml.progressions import (
@@ -13,6 +14,12 @@ from calisthenicsai.ml.progressions import (
     measure,
     relabel,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_lost_legs(monkeypatch):
+    """These tests measure the poses, so the far leg only goes missing where it is hidden."""
+    monkeypatch.setattr(athlete, "LOST_LEG", 0)
 
 
 def side_view(family: str, stage: str, seed: int = 0) -> np.ndarray:
@@ -45,6 +52,18 @@ def test_a_leg_behind_the_other_one_often_goes_missing():
 
     assert one_leg_missing(shots(90, 0)) > 0.2  # side-on, the near leg hides the far one
     assert one_leg_missing(shots(90, 80)) < 0.05  # from above, both are in plain view
+
+
+def test_a_lost_far_leg_is_missing_or_on_top_of_the_near_one(monkeypatch):
+    monkeypatch.setattr(athlete, "LOST_LEG", 1)
+    rng = np.random.default_rng(0)
+    # From above, the feet of a straddle are far apart unless the far leg is lost.
+    shots = np.array([film(POSES["pl"](rng, "straddle"), rng, 90, 80) for _ in range(200)])
+    left, right = (shots[:, joint_index(name)] for name in ("LAnkle", "RAnkle"))
+    both = (left[:, 2] > 0) & (right[:, 2] > 0)
+    assert 0.3 < one_leg_missing(shots) < 0.7
+    assert np.abs(left - right)[both, :2].max() < 0.05
+    assert both.mean() > 0.3
 
 
 def test_every_pose_can_be_filmed_from_anywhere():

@@ -56,8 +56,8 @@ export const title = (stage, name) => (stage === "full" ? name : `${stage} ${nam
 const largest = (values) => values.indexOf(Math.max(...values));
 
 // Picks the family, then the likeliest stage that exists for it. A stage is only named once
-// it is clearly likelier than the rest: some camera angles hide which one it is, and then
-// the skill's plain name is shown. After that it only changes for another clear one.
+// it is clearly likelier than the rest, because some camera angles hide which one it is.
+// After that it only changes for another clear one.
 export class Namer {
   constructor(network, sure = 0.6) {
     Object.assign(this, { network, sure });
@@ -84,12 +84,15 @@ export class Namer {
     const total = allowed.reduce((a, b) => a + b, 0);
     const pick = best.stages ? this.network.stages[largest(allowed)] : "full";
     const share = total ? Math.max(...allowed) / total : 1;
-    if (best.id !== this.family) this.stage = "full";
+    if (best.id !== this.family) this.stage = null;
     if (share >= this.sure) this.stage = pick;
     this.family = best.id;
     return {
       family: best.id,
-      skill: ["none", "feet", "seat"].includes(best.id) ? null : title(this.stage, best.name),
+      skill: ["none", "feet", "seat"].includes(best.id)
+        ? null
+        : title(this.stage ?? "full", best.name),
+      version: this.stage, // null while it could be more than one
       probability: Math.max(...family),
     };
   }
@@ -117,23 +120,40 @@ export class Smoother {
 
 // Turns a stream of predictions into holds. A hold starts when a skill is likely, and
 // ends when it has been unlikely for `gap` seconds, so a brief wobble does not end it.
+//
+// While the pose model has lost the athlete there is nothing to judge, so that time does not
+// use up the gap, up to `lost` seconds. The first answers after finding them again are shaky,
+// so they get the whole gap to settle before the hold ends or another skill replaces it.
 export class HoldTracker {
-  constructor({ start = 0.6, keep = 0.4, gap = 0.5, minimum = 1 } = {}) {
-    Object.assign(this, { start, keep, gap, minimum });
+  constructor({ start = 0.6, keep = 0.4, gap = 0.5, lost = 1.0, minimum = 1 } = {}) {
+    Object.assign(this, { start, keep, gap, lost, minimum });
     this.current = null;
     this.finished = [];
   }
 
-  // skill is null when nobody is visible or no skill is shown.
-  update(time, skill, probability) {
+  // skill is null when no skill is shown. When the athlete cannot be read at all, the
+  // probability is 0 as well. A hold that began before its version was clear takes the
+  // version's name once it is, and its time carries on.
+  update(time, skill, probability, { family = skill, clear = true } = {}) {
     const hold = this.current;
-    if (hold && skill === hold.skill && probability >= this.keep) {
-      hold.last = time;
-    } else if (skill && probability >= this.start) {
+    const vague = hold && skill && family === hold.family && !(clear && hold.clear);
+    const same = hold && (vague || skill === hold.skill);
+    if (same && probability >= this.keep) {
+      Object.assign(hold, { last: time, doubt: null, wasLost: false });
+      if (clear) Object.assign(hold, { skill, clear });
+      return hold;
+    }
+    const isLost = skill === null && probability === 0;
+    if (hold && isLost && hold.doubt === null) hold.wasLost = true;
+    if (hold && !isLost) hold.doubt ??= hold.wasLost ? time : hold.last;
+    // doubt: since when the athlete has been seen without clearly holding this skill.
+    const settling = hold?.wasLost && !isLost && time - hold.doubt <= this.gap;
+    if (skill && probability >= this.start && !settling) {
       this.end();
-      this.current = { skill, began: time, last: time };
-    } else if (hold && time - hold.last > this.gap) {
-      this.end();
+      this.current = { skill, family, clear, began: time, last: time, doubt: null, wasLost: false };
+    } else if (hold) {
+      const over = hold.doubt === null ? time - hold.last > this.lost : time - hold.doubt > this.gap;
+      if (over) this.end();
     }
     return this.current;
   }
@@ -142,7 +162,8 @@ export class HoldTracker {
     const hold = this.current;
     this.current = null;
     if (hold && hold.last - hold.began >= this.minimum) {
-      this.finished.push({ skill: hold.skill, seconds: hold.last - hold.began });
+      const { skill, clear } = hold;
+      this.finished.push({ skill, clear, seconds: hold.last - hold.began });
     }
   }
 }

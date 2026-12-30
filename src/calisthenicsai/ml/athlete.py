@@ -455,6 +455,10 @@ LIMBS = [
 LEG = ("Hip", "Knee", "Ankle", *FOOT)
 # Pose models place hips and shoulders from the torso, so they find them even when hidden.
 CAN_HIDE = ("Knee", "Ankle", *FOOT, "Elbow", "Wrist")
+# How often the pose model loses the far leg altogether. It happens with every progression,
+# also when the legs do not overlap: half of the time the leg is missing, and otherwise it
+# is drawn on top of the near one. The network has to learn that one leg settles little.
+LOST_LEG = 0.15
 
 
 def _behind_a_limb(names: list[str], points: np.ndarray, depth: np.ndarray) -> np.ndarray:
@@ -489,6 +493,7 @@ def film(
     or up. Both are random unless given. Joints get noise, some go missing, and left and
     right legs are sometimes confused, as happens with a real pose model. In half of the
     shots every joint behind another limb is missing; in the rest the model guesses it.
+    In some shots (`LOST_LEG`) the whole far leg is missing or drawn on top of the near one.
     """
     around = np.radians(rng.uniform(0, 360) if around is None else around)
     height = np.radians(rng.uniform(-25, 40) if height is None else height)
@@ -511,6 +516,14 @@ def film(
     scale = np.sqrt((x**2 + y**2).mean())
     noise = rng.normal(0, rng.uniform(0.01, 0.06), (2, len(names)))
     x, y = x / scale + noise[0], y / scale + noise[1]
+    if rng.random() < LOST_LEG:
+        legs = [[names.index(side + joint) for joint in ("Knee", "Ankle", *FOOT)] for side in "LR"]
+        near, far_leg = sorted(legs, key=lambda leg: depth[leg].sum())
+        if rng.random() < 0.5:
+            hidden[far_leg] = True
+        else:
+            x[far_leg] = x[near] + rng.normal(0, 0.05, len(near))
+            y[far_leg] = y[near] + rng.normal(0, 0.05, len(near))
 
     out = np.zeros((len(JOINTS), 3), dtype=np.float32)
     swap = rng.random() < 0.06

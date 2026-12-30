@@ -14,9 +14,10 @@ These clips test the classifier on people, cameras and places it has never seen.
 ## Camera
 
 1. Put the phone on a tripod or something solid. Do not hold it.
-2. Film from the side for front lever, back lever, planche and V-sit. Film from the
-   front for iron cross, maltese, human flag and one-arm handstand. Then film a few from
-   about 45 degrees, because the training videos were not all filmed from one angle.
+2. Film front levers, back levers and planches from halfway between the side and the feet.
+   From the side one leg hides the other, and a straddle looks like a full hold. Film
+   V-sits from the side, and handstands, human flags, iron crosses and malteses from in
+   front. Then film a few from other angles, because people will not all use the best one.
 3. Keep the whole body in the picture for the whole clip, hands and feet included.
    Leave some space around it.
 4. Use normal video at 30 or 60 frames per second. No slow motion, no filters, no

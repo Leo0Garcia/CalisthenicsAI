@@ -36,7 +36,13 @@ from calisthenicsai.data.schema import (
 )
 from calisthenicsai.ml.athlete import FAMILY_STAGES, STAGES, generate
 from calisthenicsai.ml.features import ASPECT_RATIO, mirror, normalise_keypoints
-from calisthenicsai.ml.progressions import FAMILIES, clear_stage, frames_to_hold, relabel
+from calisthenicsai.ml.progressions import (
+    FAMILIES,
+    clear_stage,
+    frames_to_hold,
+    hold_stage,
+    relabel,
+)
 from calisthenicsai.ml.split import split_by_video, video_table
 
 NAMES = {
@@ -90,11 +96,13 @@ def inputs(keypoints: np.ndarray) -> torch.Tensor:
 
 @dataclass
 class Poses:
-    """Network inputs (frames, 23, 3) with family and stage indices."""
+    """Network inputs (frames, 23, 3) with family and stage indices, and how much each
+    frame counts when learning the stage."""
 
     x: torch.Tensor
     family: torch.Tensor
     stage: torch.Tensor
+    weight: torch.Tensor
 
     @classmethod
     def build(cls, keypoints: np.ndarray, families: np.ndarray, stages: np.ndarray) -> Poses:
@@ -105,14 +113,15 @@ class Poses:
             STAGES.index(s) if s and f in FAMILY_STAGES else UNKNOWN
             for f, s in zip(families, stages)
         ]
-        return cls(x, torch.tensor(family), torch.tensor(stage))
+        return cls(x, torch.tensor(family), torch.tensor(stage), torch.ones(len(x)))
 
     def __len__(self) -> int:
         return len(self.x)
 
     @classmethod
     def join(cls, parts: list[Poses]) -> Poses:
-        return cls(*(torch.cat([getattr(p, f) for p in parts]) for f in ("x", "family", "stage")))
+        names = ("x", "family", "stage", "weight")
+        return cls(*(torch.cat([getattr(p, name) for p in parts]) for name in names))
 
 
 def real_poses(df: pd.DataFrame, repeat_found: int = 1) -> Poses:
@@ -120,16 +129,25 @@ def real_poses(df: pd.DataFrame, repeat_found: int = 1) -> Poses:
 
     There are only a few hundred of those among 70,000 frames. `repeat_found` shows each
     one several times per epoch so that they are not drowned out.
+
+    About 20,000 real frames show a full skill and 400 a straddle, and every one with a leg
+    hidden is a full. So that this does not teach "one leg in view means full", all real
+    frames of a version together count for at most `POSES_PER_STAGE` simulated ones.
     """
     keypoints = keypoint_array(df)
     video_family = df[VIDEO_COLUMN].map(video_table(df)).to_numpy()
     labels = df[LABEL_COLUMN].to_numpy()
-    to_hold = frames_to_hold(df[VIDEO_COLUMN].to_numpy(), df[FRAME_COLUMN].to_numpy(), labels)
+    video, frame = df[VIDEO_COLUMN].to_numpy(), df[FRAME_COLUMN].to_numpy()
+    to_hold = frames_to_hold(video, frame, labels)
     families, keep = relabel(keypoints, labels, video_family, to_hold)
-    stages = clear_stage(keypoints, families)
+    stages = hold_stage(clear_stage(keypoints, families), families, video, frame)
     found = keep & (families != labels)
     rows = np.concatenate([np.flatnonzero(keep), *[np.flatnonzero(found)] * (repeat_found - 1)])
-    return Poses.build(keypoints[rows], families[rows], stages[rows])
+    poses = Poses.build(keypoints[rows], families[rows], stages[rows])
+    for stage in range(len(STAGES)):
+        same = poses.stage == stage
+        poses.weight[same] = min(1, POSES_PER_STAGE / max(int(same.sum()), 1))
+    return poses
 
 
 def simulated_poses(per_stage: int, seed: int) -> Poses:
@@ -169,7 +187,8 @@ def fit(train: Poses, checks: dict[str, Poses], seed: int, verbose: bool = False
     model = AppNet()
     optimiser = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, EPOCHS)
-    loss_fn = nn.CrossEntropyLoss(ignore_index=UNKNOWN)
+    loss_fn = nn.CrossEntropyLoss()
+    stage_losses = nn.CrossEntropyLoss(ignore_index=UNKNOWN, reduction="none")
     flipped = torch.from_numpy(mirror(train.x.numpy(), JOINTS))
 
     for epoch in range(1, EPOCHS + 1):
@@ -178,7 +197,9 @@ def fit(train: Poses, checks: dict[str, Poses], seed: int, verbose: bool = False
             flip = torch.rand(len(rows), 1, 1) < 0.5
             x = torch.where(flip, flipped[rows], train.x[rows])
             family, stage = model(x.flatten(1))
-            loss = loss_fn(family, train.family[rows]) + 0.5 * loss_fn(stage, train.stage[rows])
+            weight = train.weight[rows] * (train.stage[rows] != UNKNOWN)
+            stage_loss = (stage_losses(stage, train.stage[rows]) * weight).sum() / weight.sum()
+            loss = loss_fn(family, train.family[rows]) + 0.5 * stage_loss
             optimiser.zero_grad()
             loss.backward()
             optimiser.step()

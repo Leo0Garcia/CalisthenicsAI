@@ -10,6 +10,7 @@
 const SHOULDERS = [5, 6];
 const HIPS = [11, 12];
 const KNEES = [13, 14];
+const WRISTS = [9, 10];
 const ANKLES = [15, 16];
 // Big toe, small toe and heel of each foot.
 const FEET = [
@@ -27,6 +28,10 @@ const RESTING = { ankles: 0.04, hips: 0.055 };
 // Heights that count as clear of it.
 const FEET_CLEAR = 0.03;
 const HIPS_CLEAR = 0.068;
+
+// Skills done hanging from a bar. The feet are nowhere near the floor, so where they are
+// says nothing about it.
+const HANGING = ["fl", "oafl", "bl"];
 
 // Seen from the side the shoulders line up. Wider apart than this and the camera is at an
 // angle, where the feet of a planche are nearer or farther than the floor seen beside them.
@@ -71,12 +76,16 @@ export class Floor {
       sideOn,
       feet: [0, 1].map((side) => this.lowestOfFoot(side, joint, size)),
       hips: HIPS.map(joint),
+      hands: WRISTS.map(joint),
     };
     if (!this.now || time - this.stored < STEP) return;
     this.stored = time;
     // Every sighting of a foot gives a level that the floor is at or below, and so do hips
     // known to be resting. The lowest of them is the floor.
-    this.remember(this.now.feet, 0, time);
+    // Feet level with the hips or higher are in the air, whatever the network thinks.
+    const lowestHip = Math.max(...this.now.hips.filter(Boolean).map(([, y]) => y));
+    const under = this.now.feet.filter((foot) => foot?.[1] > lowestHip);
+    if (!HANGING.includes(family)) this.remember(under, 0, time);
     if (family === "seat") this.remember(this.now.hips, RESTING.hips, time);
     this.spots = this.spots.filter((s) => time - s.time < MEMORY);
   }
@@ -114,14 +123,14 @@ export class Floor {
     }
   }
 
-  // Height of the lower foot or hip above the floor, or null if that stretch of floor has
-  // not been seen.
-  height(part) {
+  // Height of the lower foot or hip above the floor, or null if no floor has been seen
+  // `within` that many body heights to the side.
+  height(part, within = NEARBY) {
     if (!this.now) return null;
     const { size } = this.now;
     const heights = this.now[part].filter(Boolean).map(([x, y]) => {
       const near = this.spots
-        .filter((s) => Math.abs(s.x - x) < NEARBY * size)
+        .filter((s) => Math.abs(s.x - x) < within * size)
         .filter((s) => Math.abs(s.size / size - 1) < SAME_DISTANCE)
         .map((s) => s.y);
       return near.length ? (Math.max(...near) - y) / size : null;
@@ -136,12 +145,24 @@ export class Floor {
     return this.height("feet") > FEET_CLEAR && this.height("hips") > HIPS_CLEAR;
   }
 
+  // True when both feet are higher than the hands. The hands are on the floor or on
+  // something standing on it, so the feet must be off it, even if no floor has been seen.
+  // Only side-on, since from an angle whatever is farther away looks higher.
+  feetAboveHands() {
+    if (!this.now?.sideOn) return false;
+    const { feet, hands, size } = this.now;
+    if (!hands.some(Boolean) || !feet.some(Boolean)) return false;
+    const lowest = (places) => Math.max(...places.filter(Boolean).map(([, y]) => y));
+    return (lowest(hands) - lowest(feet)) / size > FEET_CLEAR;
+  }
+
   // What is still on the floor: "feet", "hips", or null when nothing is.
   touching(family) {
     if (family === "feet") return "feet";
     if (family === "seat") return "hips";
-    const below = (part, level) => {
-      const height = this.height(part);
+    const below = (part, level, within) => {
+      if (part === "feet" && this.feetAboveHands()) return false;
+      const height = this.height(part, within);
       return height !== null && height < level;
     };
     if (["lsit", "vsit"].includes(family)) {
@@ -149,7 +170,11 @@ export class Floor {
       return below("hips", HIPS_CLEAR) ? "hips" : null;
     }
     if (["pl", "mal", "fl", "oafl", "bl", "flag"].includes(family)) {
-      return this.now?.sideOn && below("feet", FEET_CLEAR) ? "feet" : null;
+      // A lever or flag swings the feet over a stretch where no foot has stood, and where the
+      // raised feet of an earlier hold may be the only sighting. So use the lowest floor seen
+      // anywhere. The camera is side-on, so the floor is level across the picture.
+      const within = ["pl", "mal"].includes(family) ? NEARBY : Infinity;
+      return this.now?.sideOn && below("feet", FEET_CLEAR, within) ? "feet" : null;
     }
     return null;
   }

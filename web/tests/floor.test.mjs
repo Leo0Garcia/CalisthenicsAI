@@ -9,7 +9,7 @@ const TALL = 500;
 const GROUND = 600;
 
 // Places given in body heights: x across, height above the floor. Both sides line up.
-function pose({ shoulder, hip, knee, ankle, toe, heel }) {
+function pose({ shoulder, hip, knee, ankle, toe, heel, wrist }) {
   const joints = Array.from({ length: 23 }, () => [0, 0, 0]);
   const put = (pair, [x, height]) => {
     for (const j of pair) joints[j] = [400 + x * TALL, GROUND - height * TALL, 0.9];
@@ -20,6 +20,7 @@ function pose({ shoulder, hip, knee, ankle, toe, heel }) {
   put([15, 16], ankle);
   if (toe) put([17, 18, 19, 20], toe);
   if (heel) put([21, 22], heel);
+  if (wrist) put([9, 10], wrist);
   return joints;
 }
 
@@ -108,6 +109,49 @@ test("a tuck planche counts once the toes are off the floor, and a lean does not
   assert.equal(session.hold(lean, "pl").touching("pl"), "feet");
   assert.equal(session.hold(tuck(0.005), "pl").touching("pl"), "feet");
   assert.equal(session.hold(tuck(0.06), "pl").touching("pl"), null);
+});
+
+const flat = { hip: [-0.28, 0.36], knee: [-0.5, 0.37], ankle: [-0.75, 0.38], toe: [-0.85, 0.39] };
+
+test("a hold that was under way before the floor was seen still counts", () => {
+  const planche = pose({ shoulder: [0, 0.34], ...flat, wrist: [-0.15, 0.03] });
+  assert.equal(new Session().hold(planche, "pl").touching("pl"), null);
+  const lever = pose({ shoulder: [0, 0.36], ...flat, wrist: [-0.05, 0.68] });
+  assert.equal(new Session().hold(lever, "fl").touching("fl"), null);
+});
+
+test("the raised feet of a planche are not floor for the lever or flag after it", () => {
+  const session = new Session();
+  session.hold(standing(0), "none");
+  session.hold(pose({ shoulder: [0, 0.34], ...flat, wrist: [-0.15, 0.03] }), "pl");
+  session.hold(standing(0), "none");
+  const lever = pose({ shoulder: [0, 0.36], ...flat, wrist: [-0.05, 0.68] });
+  const floor = session.hold(lever, "none"); // before the network is sure
+  assert.equal(floor.touching("fl"), null);
+  assert.equal(floor.touching("flag"), null);
+});
+
+test("raised feet are not floor, even when the network never settles on a lever", () => {
+  const session = new Session();
+  session.hold(standing(0), "none");
+  // Seen from an angle the body looks shorter, so the floor seen while standing is not used.
+  const lever = pose({
+    shoulder: [0, 0.6], hip: [-0.18, 0.64], knee: [-0.32, 0.67], ankle: [-0.48, 0.7], toe: [-0.54, 0.71],
+  });
+  assert.equal(session.hold(lever, "none", 7).touching("fl"), null);
+});
+
+test("a row under a low bar, heels on the floor, is not a front lever", () => {
+  const session = new Session();
+  session.hold(standing(0), "none");
+  const row = { shoulder: [0, 0.4], hip: [-0.27, 0.27], knee: [-0.49, 0.16], ankle: [-0.7, 0.04] };
+  const joints = pose({ ...row, toe: [-0.72, 0.12], heel: [-0.73, 0.005], wrist: [0, 0.72] });
+  assert.equal(session.hold(joints, "fl").touching("fl"), "feet");
+});
+
+test("a planche lean is feet down even if nothing was seen before it", () => {
+  const joints = lean.map((joint, i) => ([9, 10].includes(i) ? [340, GROUND - 15, 0.9] : joint));
+  assert.equal(new Session().hold(joints, "pl").touching("pl"), "feet");
 });
 
 test("nothing is claimed about floor that has not been seen", () => {

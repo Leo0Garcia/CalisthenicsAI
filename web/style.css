@@ -382,6 +382,10 @@ figcaption b { display: block; font: 400 1.3rem/1.3 var(--wide); }
 #about, #goal { min-height: 1.5em; margin-top: 12px; font-size: 1.375rem; font-weight: 600; }
 #tip { min-height: 1.5em; margin-top: 4px; color: var(--soft); }
 #goal { margin: 0 0 16px; }
+#loading { appearance: none; display: block; width: min(100%, 26rem); height: 16px; margin: 14px 0 8px; overflow: hidden; border: 0; border-radius: 4px; background: var(--ink); }
+#loading::-webkit-progress-bar { background: var(--ink); }
+#loading::-webkit-progress-value { background: var(--yellow); }
+#loading::-moz-progress-bar { background: var(--yellow); }
 #timer { font: 400 clamp(5.5rem, min(15vw, 26vh), 13rem)/0.8 var(--wide); }
 #timer span { display: inline-block; width: 0.84em; text-align: center; } /* the figures differ in width */
 #timer .point { width: 0.32em; }

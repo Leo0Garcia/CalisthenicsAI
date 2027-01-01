@@ -1,4 +1,5 @@
 // Connects the camera, the pose model, the skill network and the pages.
+import { downloader, NEEDS, RUNTIME } from "./download.js";
 import { compact, Holds, likeliest, NOT_A_SKILL } from "./holds.js";
 import { Figure, SKILLS } from "./figure.js";
 import { Floor } from "./floor.js";
@@ -8,7 +9,6 @@ import { PoseFinder } from "./pose.js";
 import { classify, HoldTracker, Namer, normalise, Smoother, title } from "./skill.js";
 import { Adviser } from "./view.js";
 
-const RUNTIME = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 const JOINT_FOUND = 0.3; // joints the pose model is less sure of count as missing
 const FIRST_GOAL = 10; // seconds that fill the line before there is a best to beat
 const STAYS = 1; // seconds the drawing stays up while the athlete is lost, as a hold does
@@ -35,6 +35,7 @@ const mover = new Figure($("body"));
 mover.fill = 0;
 let namer = null;
 let models = null;
+let loading = null; // the models on their way, so stopping and starting again does not fetch them twice
 let run = 0; // goes up whenever a source starts or stops, which ends the old loop
 let running = false;
 let facing = "environment";
@@ -46,21 +47,29 @@ let lastSeen = 0; // when the camera last saw the athlete, in seconds
 
 async function loadModels() {
   const gpu = Boolean(navigator.gpu && (await navigator.gpu.requestAdapter().catch(() => null)));
-  const ort = await import(`${RUNTIME}${gpu ? "ort.webgpu.min.mjs" : "ort.wasm.min.mjs"}`);
-  ort.env.wasm.wasmPaths = RUNTIME;
-  const network = await (await fetch("models/skillnet.json")).json();
-  const open = async (provider) => {
-    const load = (name) =>
-      ort.InferenceSession.create(`models/${name}.onnx`, { executionProviders: [provider] });
-    // The larger finder is more accurate but needs a graphics chip to keep up.
-    const finder = await load(provider === "webgpu" ? "yolo26s-pose" : "yolo26n-pose");
-    return new PoseFinder(ort, finder, await load("rtmpose-s-26"));
-  };
-  const finder = await open(gpu ? "webgpu" : "wasm").catch((error) => {
-    if (!gpu) throw error;
-    console.warn("The graphics chip can't run the models; using the processor.", error);
-    return open("wasm");
+  const get = downloader(NEEDS[gpu ? "webgpu" : "wasm"], (share) => {
+    $("loading").value = share;
+    $("tip").textContent = share < 1 ? percent(share) : "Starting up";
   });
+  // Everything is asked for at once, so the bar moves from the start.
+  const runtime = import(`${RUNTIME}${gpu ? "ort.webgpu.min.mjs" : "ort.wasm.min.mjs"}`);
+  const open = async (provider) => {
+    const [ort, binary, ...files] = await Promise.all([runtime, ...Object.keys(NEEDS[provider]).map(get)]);
+    ort.env.wasm.wasmPaths = RUNTIME;
+    ort.env.wasm.wasmBinary ??= binary.buffer;
+    const session = (file) => ort.InferenceSession.create(file, { executionProviders: [provider] });
+    // The first is the finder. The larger one is more accurate but needs a graphics chip to keep up.
+    const finder = await session(files[0]);
+    return new PoseFinder(ort, finder, await session(files[1]));
+  };
+  const [finder, network] = await Promise.all([
+    open(gpu ? "webgpu" : "wasm").catch((error) => {
+      if (!gpu) throw error;
+      console.warn("The graphics chip can't run the models; using the processor.", error);
+      return open("wasm");
+    }),
+    fetch("models/skillnet.json").then((response) => response.json()),
+  ]);
   return { finder, network };
 }
 
@@ -112,7 +121,12 @@ async function begin(openSource) {
     $("body").classList.add("gone");
     $("flip").hidden = !video.srcObject;
     location.hash = "live";
-    models ??= await loadModels();
+    $("loading").hidden = Boolean(models);
+    models ??= await (loading ??= loadModels().catch((error) => {
+      loading = null;
+      throw error;
+    }));
+    $("loading").hidden = true;
     if (mine !== run) return;
     await video.play();
   } catch (error) {

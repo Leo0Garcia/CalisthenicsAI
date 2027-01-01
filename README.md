@@ -64,6 +64,11 @@ from frame to frame. The close-up is turned so that the body is upright, because
 models are poor at reading people who are upside down. In a test clip of a person turning
 through a full circle, it never lost them and read the body angle to within 1 degree.
 
+The app draws the athlete as lines or as a 3D body (`web/body3d.js`). The 3D body downloads
+after the camera has started, and the lines stay up until it is ready. A camera only gives a
+flat picture, so how far each limb points towards it is worked out from how short the limb
+looks (`web/depth.js`).
+
 | Check | Skill | Version |
 |---|---|---|
 | 106 real frames labelled by eye, from test videos | 88 right (83%) | 46 of 54 right |
@@ -216,3 +221,6 @@ Segmentation. VISAPP 2024, pages 182-190.
 
 AGPL-3.0, because the camera app includes YOLO26-pose from Ultralytics, which uses that
 licence. RTMPose is from OpenMMLab's MMPose, under Apache 2.0. The keypoints dataset belongs to its authors and is not included.
+
+The 3D body (`web/models/athlete.glb`) is reshaped from "Body Male - Realistic" by Dan Ulrich,
+in Blender Studio's Human Base Meshes, which is CC0 (public domain).

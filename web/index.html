@@ -9,6 +9,15 @@
     <link rel="icon" href="data:," />
     <link rel="preload" href="fonts/special-gothic-expanded-one-400-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css" />
+    <!-- Where the 3D body's code comes from. It is downloaded after the camera has started. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+        }
+      }
+    </script>
   </head>
   <body>
     <main id="home">
@@ -142,11 +151,15 @@
 
     <main id="live" hidden>
       <div class="bar">
-        <button type="button" class="button quiet" id="stop">Stop</button>
-        <button type="button" class="button quiet" id="flip">Switch camera</button>
+        <div class="actions">
+          <button type="button" class="button quiet" id="stop">Stop</button>
+          <button type="button" class="button quiet" id="solid" aria-pressed="false">3D body</button>
+          <button type="button" class="button quiet" id="flip">Switch camera</button>
+        </div>
         <video id="video" playsinline muted aria-label="Camera preview"></video>
       </div>
       <svg id="body" class="figure" aria-hidden="true"></svg>
+      <canvas id="body-3d" aria-hidden="true" hidden></canvas>
       <div class="readout">
         <div>
           <h1 id="skill" aria-live="polite" tabindex="-1">Getting ready</h1>

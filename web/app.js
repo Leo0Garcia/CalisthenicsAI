@@ -11,6 +11,7 @@ import { Adviser } from "./view.js";
 
 const JOINT_FOUND = 0.3; // joints the pose model is less sure of count as missing
 const FIRST_GOAL = 10; // seconds that fill the line before there is a best to beat
+const BODY = "body"; // where the choice between the lines and the 3D body is kept
 const STAYS = 1; // seconds the drawing stays up while the athlete is lost, as a hold does
 const PAIRS = [[5, 6], [11, 12], [13, 14]]; // shoulders, hips, knees
 const WAITING = {
@@ -44,6 +45,13 @@ let evidence = null; // what was seen during the current hold
 let collected = 0; // how many of the tracker's finished holds have been saved
 let drawn = null; // the body on the screen and the view around it
 let lastSeen = 0; // when the camera last saw the athlete, in seconds
+let lastRead = null; // the joints it saw then, in pixels of the picture on the screen
+let body3d = null; // the 3D body, once it has loaded
+let loading3d = null; // what the 3D body needs, on its way
+let wants3d = false; // whether to draw the 3D body and not the lines
+try {
+  wants3d = localStorage.getItem(BODY) === "3d";
+} catch {} // storage is blocked
 
 async function loadModels() {
   const gpu = Boolean(navigator.gpu && (await navigator.gpu.requestAdapter().catch(() => null)));
@@ -146,6 +154,8 @@ async function begin(openSource) {
   floor.clear();
   models.finder.reset();
   follower.clear();
+  if (wants3d) choose3d(true);
+  else get3d().catch(() => {}); // ready for when it is chosen; if this fails, choosing it tries again
   animate(mine);
   loop(mine);
 }
@@ -282,7 +292,8 @@ function follow(person, width, height) {
   if (!person) return;
   const mirror = video.classList.contains("selfie");
   lastSeen = performance.now() / 1000;
-  follower.see(lastSeen, person.joints.map(([x, y, c]) => [(mirror ? 1 - x : x) * width, y * height, c]), JOINT_FOUND);
+  lastRead = person.joints.map(([x, y, c]) => [(mirror ? 1 - x : x) * width, y * height, c]);
+  follower.see(lastSeen, lastRead, JOINT_FOUND);
 }
 
 // Draws the athlete at every refresh of the screen, however fast the camera is read.
@@ -290,11 +301,56 @@ function animate(mine) {
   if (mine !== run) return;
   const time = performance.now() / 1000;
   const lost = time - lastSeen > STAYS;
-  if (lost) follower.clear();
+  if (lost) {
+    follower.clear();
+    body3d?.clear();
+  }
   drawn = follower.step(time);
-  if (drawn) mover.show(drawn.body, mover.fill, drawn.box);
-  $("body").classList.toggle("gone", !drawn);
+  const solid = wants3d && body3d;
+  $("body").toggleAttribute("hidden", Boolean(solid));
+  $("body-3d").toggleAttribute("hidden", !solid);
+  if (drawn && solid) {
+    // In a mirror his left arm looks like a right arm.
+    const sides = video.classList.contains("selfie") ? [...drawn.body.sides].reverse() : drawn.body.sides;
+    body3d.show({ ...drawn.body, sides }, mover.fill, lastRead, tracker.current?.family, time);
+  } else if (drawn) mover.show(drawn.body, mover.fill, drawn.box);
+  for (const id of ["body", "body-3d"]) $(id).classList.toggle("gone", !drawn);
   requestAnimationFrame(() => animate(mine));
+}
+
+// Downloads what the 3D body needs. It waits for the camera, which most people came for.
+function get3d() {
+  loading3d ??= import("./body3d.js")
+    .then(async ({ Body3D, loadModel }) => ({ Body3D, model: await loadModel() }))
+    .catch((error) => {
+      loading3d = null;
+      throw error;
+    });
+  return loading3d;
+}
+
+// Switches between the lines and the 3D body. The lines stay up until it is ready, and if it
+// can't load.
+async function choose3d(on) {
+  const say3d = (pressed, text) => {
+    $("solid").setAttribute("aria-pressed", pressed);
+    $("solid").textContent = text;
+  };
+  wants3d = on;
+  try {
+    localStorage.setItem(BODY, on ? "3d" : "lines");
+  } catch {} // the choice then lasts until the page is closed
+  say3d(on, on && !body3d ? "Loading…" : "3D body");
+  if (!on || body3d) return;
+  try {
+    const { Body3D, model } = await get3d();
+    body3d ??= new Body3D($("body-3d"), model);
+    if (wants3d) say3d(true, "3D body");
+  } catch (error) {
+    console.warn("The 3D body didn't load; drawing the lines.", error);
+    wants3d = false;
+    say3d(false, "3D failed");
+  }
 }
 
 // Adds a frame to what is known about the current hold. The surest frame is its picture.
@@ -422,6 +478,8 @@ for (const button of document.querySelectorAll(".start")) {
   button.addEventListener("click", () => begin(openCamera));
 }
 $("stop").addEventListener("click", () => location.replace("#holds"));
+$("solid").addEventListener("click", () => choose3d(!wants3d));
+$("body-3d").addEventListener("webglcontextlost", () => choose3d(false)); // the graphics chip ran out of room
 $("flip").addEventListener("click", () => {
   facing = facing === "environment" ? "user" : "environment";
   begin(openCamera);
